@@ -16,6 +16,15 @@ updates:
           - "Microsoft.AspNetCore.*"
           - "Microsoft.EntityFrameworkCore*"
           - "Microsoft.Extensions.*"
+    ignore:
+      # Heimdall runs on .NET 10 LTS. A new major of these packages belongs to the next .NET release, and mixing it with
+      # the 10.0 shared framework takes parts of the runtime off the LTS line. Patch updates still come.
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
