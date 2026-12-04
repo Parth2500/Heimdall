@@ -9,7 +9,7 @@
 # Outside Development the server refuses to start until a production key store exists (#34).
 
 # ---- Account pages (Angular) ----
-FROM docker.io/library/node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS ui
+FROM docker.io/library/node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS ui
 WORKDIR /repo/ui
 COPY ui/package.json ui/pnpm-lock.yaml ui/pnpm-workspace.yaml ./
 # pnpm at the version that the packageManager field in package.json names.
