@@ -42,6 +42,7 @@ public sealed class WellKnownEndpointTests
         Assert.Equal(
             ["RS256", "PS256", "ES256"],
             root.GetProperty("token_endpoint_auth_signing_alg_values_supported").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(["RS256"], root.GetProperty("id_token_signing_alg_values_supported").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal(["openid", "email", "offline_access"], root.GetProperty("scopes_supported").EnumerateArray().Select(e => e.GetString()));
         Assert.Contains("sid", root.GetProperty("claims_supported").EnumerateArray().Select(e => e.GetString()));
         Assert.True(root.GetProperty("authorization_response_iss_parameter_supported").GetBoolean());

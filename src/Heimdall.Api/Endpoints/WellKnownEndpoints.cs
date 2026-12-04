@@ -8,6 +8,7 @@ using Heimdall.Application.Clients;
 using Heimdall.Application.Dpop;
 using Heimdall.Application.Keys;
 using Heimdall.Application.UserInfo;
+using Heimdall.Domain.Keys;
 using Microsoft.Net.Http.Headers;
 
 namespace Heimdall.Api.Endpoints;
@@ -44,7 +45,8 @@ internal static class WellKnownEndpoints
             ["client_secret_basic", "private_key_jwt", "none"],
             ["S256"],
             ["public"],
-            ["RS256"],
+            // D8 and D56: the algorithm of every signing key. One constant, so a new algorithm changes one place.
+            [SigningKey.Algorithm],
             AuthorizationResponseIssParameterSupported: true,
             // RFC 9449, section 5.1: the proof algorithms that /token and /userinfo accept (D25).
             DpopSigningAlgValuesSupported: [.. DpopAlgorithms.Supported],
