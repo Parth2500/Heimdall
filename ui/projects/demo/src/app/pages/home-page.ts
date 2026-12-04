@@ -37,13 +37,11 @@ import { ClaimsTable } from './claims-table';
       <h1 class="hd-title">Sign in with Heimdall</h1>
       <p>
         This client is a public client. It uses the authorization code flow with PKCE (S256) against
-        <code>{{ issuer }}</code
-        >. It keeps its tokens in memory only.
+        <code>{{ issuer }}</code>. It keeps its tokens in memory only.
       </p>
       @if (session.error(); as error) {
         <p role="alert" class="hd-problem">
-          Heimdall did not sign you in. The error code is <code>{{ error }}</code
-          >.
+          Heimdall did not sign you in. The error code is <code>{{ error }}</code>.
         </p>
       }
       @if (session.unreachable()) {
