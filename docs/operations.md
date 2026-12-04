@@ -9,7 +9,7 @@ This runbook is for the operator of a Heimdall deployment. It covers the databas
 | Server image (`docker build -t heimdall .`) | The API and the account pages. It listens on port 8080 over plain HTTP. |
 | Migration image (`docker build -t heimdall-migrate --target migrate .`) | The EF Core migration bundle. It runs once for each release. |
 | PostgreSQL | All state. The servers keep only caches. |
-| Reverse proxy | It ends TLS and passes the original `Host` header. Heimdall refuses plain HTTP from a client (D1). |
+| Reverse proxy | It ends TLS and passes the original `Host` header. Heimdall refuses plain HTTP from a client (D1). It must offer the hybrid post-quantum key exchange `X25519MLKEM768` (D56). nginx gets it from OpenSSL 3.5 or later. Caddy has it from version 2.10. Kestrel on Linux offers it by default with OpenSSL 3.5 or later. On Windows, turn it on with `Enable-TlsEccCurve -Name "X25519_MLKEM768" -Position 0`. Check: `openssl s_client -connect <host>:443 -tls1_3 -brief` prints `Negotiated TLS1.3 group: X25519MLKEM768`. |
 
 The image is chiseled. It has no shell and no package manager. The server runs as uid 1654. Configuration comes from environment variables, for example `ConnectionStrings__Heimdall`.
 

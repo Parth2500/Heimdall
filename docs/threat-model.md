@@ -52,6 +52,10 @@ Each term has one meaning in this document. Do not use a synonym.
 | Live session | A session that passes every validity rule: not revoked, the tenant and the user match, the user is active, and no limit has passed. |
 | Ended session | A session that is not live. |
 | Grant rejection | The grant refuses a well-formed request, for example for a wrong secret or a scope that is not allowed. Heimdall audits it. |
+| Quantum computer | A quantum computer that is large enough to break RSA and elliptic-curve cryptography with Shor's algorithm. None exists in 2026. |
+| Post-quantum algorithm | A public-key algorithm that is designed to resist a quantum computer. NIST standards: ML-KEM (FIPS 203) for key establishment, ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) for signatures. |
+| Classical algorithm | A public-key algorithm that a quantum computer can break: RSA, ECDSA, and ECDH. `RS256`, `PS256`, and `ES256` are classical. |
+| Algorithm agility | The ability to add or replace a signature algorithm with a configuration and code change, without a change to the protocol or a sign-out of all users. |
 
 ## Trust boundaries
 
@@ -246,6 +250,34 @@ Boundary: B5. The endpoint is public, unauthenticated, read-only, and has high r
 | Denial of service | All resource servers refetch the JWKS at the same time after a rotation. | `max-age` spreads the refetch times. Resource servers throttle refetches for an unknown `kid`. The documentation states this. |
 | Elevation of privilege | An attacker steals a signing key and creates valid tokens. | Emergency procedure: an operator runs `remove-key <tenant host> <kid>`. The key leaves the JWKS at once. Tokens that this key signed stop working. This cost is accepted. Heimdall then activates a ready next key, or creates a new key. Token issuance stops until the new key is active, at most one publish wait. Key Vault or KMS keeps private keys non-exportable. Each server reloads its active key within the server key cache lifetime. Until then, another server can still sign with the removed key. Resource servers reject those tokens after their JWKS cache expires. |
 | Elevation of privilege | Rotation breaks live tokens. Or a new key signs before caches know it. | Publish the new key in the JWKS at least one cache lifetime before it signs a token. The wait also covers the server key cache lifetime, because another server can serve the old JWKS for that long. Keep the old `kid` listed until its last token expires (token lifetime plus clock skew). |
+
+## Algorithm agility and the quantum risk (added 2026-12-05)
+
+Boundaries: B1, B2, B4, B5. This section covers every signature that Heimdall makes or checks, and the TLS connection in front of Heimdall.
+
+Context, as of 2026-12-05:
+- NIST published the post-quantum standards in 2024 (FIPS 203, 204, and 205). Executive Order 14412 (June 2026) sets 2030 for post-quantum key establishment and 2031 for post-quantum signatures on high-value federal systems. The UK NCSC has similar dates.
+- On 2026-11-30, Anthropic published a quantum attack on structured lattices, the problems under ML-KEM and ML-DSA. The Cryptography Incident Review Group (CIRG) found that its cost against the standard parameter sets is far above the cost of the best known attacks. It does not break ML-KEM or ML-DSA. It lowers confidence in structured lattices for the long term.
+- On 2026-12-02, NSA, CISA, and ONCD said that AI companies disclosed discoveries that affect "some cryptography currently in use". The statement names no algorithm. It says that there is no immediate and widespread threat. Eight companies issued a joint statement that asks for a fast move to the NIST post-quantum standards.
+- CIRG recommends: continue the move to post-quantum algorithms, choose the highest security level that each application can support, combine schemes on different mathematics (hybrids), and design systems so that one scheme can be replaced quickly.
+- RFC 9964 (May 2026) defines ML-DSA for JOSE: the `alg` values `ML-DSA-44`, `ML-DSA-65`, and `ML-DSA-87`, and the key type `AKP`. Composite signatures (ML-DSA with ECDSA, for example `ML-DSA-65-ES256`) are still an IETF draft (draft-ietf-jose-pq-composite-sigs-07, November 2026), and the list of algorithms changed between revisions.
+- Library support, checked on 2026-12-05: .NET 10 has `MLDsa`, but it is marked `[Experimental]` (`SYSLIB5006`), and it needs OpenSSL 3.5 or later on Linux. A test program with `Microsoft.IdentityModel.JsonWebTokens` 8.23.0, which Heimdall uses, signed an `ML-DSA-65` JWT and validated it with the public `AKP` key. Composite keys in that library are behind a draft switch. Huginn uses `jose`, which lists RFC 9964 support. `oidc-client-ts` does not check ID token signatures, so the algorithm does not affect it. Browsers have no ML-DSA in WebCrypto yet, so a browser client cannot sign a DPoP proof with ML-DSA.
+- Identity providers, 2026-12-05: no major provider signs tokens with ML-DSA in a released product. Keycloak has the work on its main branch.
+- Size: an ML-DSA signature is 2,420 bytes (ML-DSA-44), 3,309 bytes (ML-DSA-65), or 4,627 bytes (ML-DSA-87). An `RS256` signature is 256 bytes. Base64url adds one third. The test token with `ML-DSA-65` and four claims had 4,610 characters. A common limit for one request header is 8 KB (nginx and Apache defaults). A browser keeps about 4 KB in one cookie.
+- TLS, tested on 2026-12-05: Kestrel on Linux with OpenSSL 3.5.9 and no TLS settings negotiated `X25519MLKEM768`. On Windows, an operator must turn the group on (`Enable-TlsEccCurve`).
+
+| ID | Decision | Reason |
+|---|---|---|
+| D56 | Heimdall keeps its classical signature algorithms (D8, D25, D34, D48) for now. `ML-DSA-65` (RFC 9964) is the planned post-quantum algorithm for Heimdall's own tokens. A client chooses it, and `RS256` stays the default (open item). Heimdall keeps algorithm agility: each signing key stores its algorithm, each token names its `kid`, and each list of accepted algorithms is in one place in the code. Every TLS endpoint in front of a client offers hybrid post-quantum key exchange (`X25519MLKEM768`): Kestrel on Linux with OpenSSL 3.5 or later, and the reverse proxy when there is one. | A token with an algorithm that no client can verify breaks every client. The quantum risk to a signature exists only after a quantum computer exists, and Heimdall's tokens live for minutes. The risk to key exchange exists today, because an attacker can record traffic now and decrypt it later. `ML-DSA-65` keeps an access token near 5 KB, under the common 8 KB header limit. `ML-DSA-87` would be near 7 KB. This is below CIRG's advice to choose the highest security level. The owner accepts that, because a larger level breaks clients. |
+
+| STRIDE | Threat | Mitigation |
+|---|---|---|
+| Information disclosure | An attacker records TLS traffic now and decrypts it with a future quantum computer ("harvest now, decrypt later"). The traffic contains passwords, codes, refresh tokens, and client secrets. | Kestrel and the reverse proxy offer hybrid key exchange `X25519MLKEM768` (D56). The runbook lists the setting and the check. A hybrid stays secure while either part is secure. |
+| Denial of service | A large post-quantum token passes a header or cookie limit at a proxy, a resource server, or a browser. The request fails with 431 or 400, and the user cannot use the client. | `RS256` stays the default. A client chooses `ML-DSA-65` only after it tests its path (D56). The client documentation states the token size and the header limits to check. A browser client keeps tokens in memory or in a BFF, not in a cookie. |
+| Spoofing | An attacker with a future quantum computer computes a tenant's private signing key from its public key in the JWKS. The attacker then signs access tokens and ID tokens. | Heimdall tokens live for minutes, so recorded tokens have no value later. Key rotation replaces each key on a schedule. Heimdall plans an ML-DSA key for each tenant (RFC 9964, open item). The old `kid` stays in the JWKS until its last token expires, as for any key rotation. |
+| Spoofing | An attacker with a future quantum computer forges a DPoP proof or a client assertion for a classical client key. | The fixed algorithm lists (D25, D48) are each in one place. Heimdall can add a post-quantum algorithm to a list when clients can sign with it. A client registers a new key with its algorithm (D46). |
+| Tampering | An attacker downgrades a verifier from a post-quantum algorithm to a classical algorithm. | The verifier takes the algorithm from the key, not from the token (D8, D48). A key has one algorithm. A resource server pins the algorithm of each `kid`. |
+| Elevation of privilege | A post-quantum algorithm itself breaks, as some candidates did during the NIST process. | Algorithm agility lets an operator replace one algorithm with a key rotation. CIRG recommends hybrids and the highest security level. Heimdall reviews this choice when it adds the algorithm. |
 
 ## `POST /oauth/v1/revoke` (RFC 7009)
 
@@ -526,3 +558,4 @@ Decision (2026-10-19): the counters are in memory on each server. With N servers
 
 - Choose the breached-password list for D14: a local list or the Have I Been Pwned range API (k-anonymity). Build it with registration and password change.
 - Add tables for registration, email verification, password reset, and account recovery.
+- Post-quantum signatures (D56): add `ML-DSA-65` (RFC 9964) for access tokens, ID tokens, and logout tokens, as a choice for each client. `RS256` stays the default. Each tenant then has one active key for each algorithm. Decide: how a client chooses (`id_token_signed_response_alg` and a setting for access tokens), and pure ML-DSA now or a composite when its draft is an RFC. .NET's `MLDsa` is experimental: wait, or record the risk. The change to D8 and D17 ("`RS256` only") needs a decision record. Do this after the account features (DR-015). The owner reviews D56 and the security level (`ML-DSA-65` against CIRG's advice) again before this work starts. DPoP proofs from browsers stay classical until WebCrypto has ML-DSA.

@@ -6,6 +6,10 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-05
+
+- Added: operators must offer the hybrid post-quantum key exchange `X25519MLKEM768` at every TLS endpoint in front of Heimdall. Kestrel on Linux with OpenSSL 3.5 or later offers it by default. See the runbook for the check (D56).
+
 #### 2026-11-12
 
 - Changed: one browser can hold up to five signed-in accounts of a tenant. The session cookie holds a list of session IDs (D12, D50, DR-013). The account picker and `prompt=select_account` follow (#41).
