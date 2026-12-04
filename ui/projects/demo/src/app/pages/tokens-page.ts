@@ -137,8 +137,7 @@ import { DpopKeys } from '../auth/dpop';
         The client's tokens are bound to a key pair that lives in this browser (RFC 9449). The
         private key cannot leave it, not even through script on this page.
         @if (keyThumbprint(); as jkt) {
-          Key thumbprint: <code>{{ jkt }}</code
-          >.
+          Key thumbprint: <code>{{ jkt }}</code>.
         }
       </p>
       <p>
