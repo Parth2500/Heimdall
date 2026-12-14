@@ -1,6 +1,6 @@
 # Account Picker: Design Note (#41)
 
-Status: **Approved** by the owner on 2026-11-12, with one change: P10 keeps every ended account, as Entra does. The build is in progress (section 8). Each build step moves its decisions into the tables of the [threat model](threat-model.md) and the [front-end design](frontend-design.md).
+Status: **Approved** by the owner on 2026-11-12, with one change: P10 keeps every ended account, as Entra does. The build is done (section 8). Each build step moves its decisions into the tables of the [threat model](threat-model.md) and the [front-end design](frontend-design.md).
 
 This note changes recorded decisions (D12, D13, D31, U14, U17). The build commit writes DR-013.
 
@@ -129,6 +129,8 @@ The idle timeout moves only for the session that `/authorize` uses. A view of th
 ## 8. Build steps after approval
 
 Each step has its tests and one commit.
+
+Step 5 is done (2026-12-14): CHANGELOG, diagrams 02 and 07, the demo SPA, and the conformance run. Diagram 06, the domain model, and the client guide needed no change.
 
 Step 4 is done (2026-12-14): U18 in the front-end design. One rule is new against P5 (D55): `/session/v1/accounts` also names the account to confirm for `prompt=login` and `max_age`. One part of the sign-out table (D31) is not built: the confirm page does not mark the hinted account first.
 

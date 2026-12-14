@@ -556,6 +556,6 @@ Decision (2026-10-19): the counters are in memory on each server. With N servers
 
 ## Open items
 
-- Choose the breached-password list for D14: a local list or the Have I Been Pwned range API (k-anonymity). Build it with registration and password change.
-- Add tables for registration, email verification, password reset, and account recovery.
+- Choose the breached-password list for D14: a local list or the Have I Been Pwned range API (k-anonymity). Build it with registration and password change. See the [registration design note](registration-design.md) (proposed).
+- Add tables for registration, email verification, password reset, and account recovery. See the [registration design note](registration-design.md) (proposed).
 - Post-quantum signatures (D56): add `ML-DSA-65` (RFC 9964) for access tokens, ID tokens, and logout tokens, as a choice for each client. `RS256` stays the default. Each tenant then has one active key for each algorithm. Decide: how a client chooses (`id_token_signed_response_alg` and a setting for access tokens), and pure ML-DSA now or a composite when its draft is an RFC. .NET's `MLDsa` is experimental: wait, or record the risk. The change to D8 and D17 ("`RS256` only") needs a decision record. Do this after the account features (DR-015). The owner reviews D56 and the security level (`ML-DSA-65` against CIRG's advice) again before this work starts. DPoP proofs from browsers stay classical until WebCrypto has ML-DSA.
