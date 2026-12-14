@@ -248,18 +248,18 @@ public sealed class SessionService
         // An id_token_hint limits every choice (D54): the client asked for one user, so no other user gets the code.
         bool Hinted(ListedSession l) => request.HintUserId is not { } hinted || l.User.Id == hinted;
 
-        var candidate = request.SelectedSid is { } sid ? Live(l => Hinted(l) && string.Equals(l.Session.Sid, sid, StringComparison.Ordinal)) : null;
-        if (candidate is null)
+        // A sign-in after the request was created is the user's choice too: the user typed the credentials of that
+        // account on the page of this request. The latest choice wins, so a sign-in after a selection replaces it.
+        var fresh = listed.Where(l => l.Live && l.Session.AuthTime > (request.SelectedAt ?? request.CreatedAt) && Hinted(l)).ToList();
+        if (fresh.Count > 1)
         {
-            // A sign-in after the request was created is the user's choice too: the user typed the credentials of that
-            // account on the page of this request.
-            var fresh = listed.Where(l => l.Live && l.Session.AuthTime > request.CreatedAt && Hinted(l)).ToList();
-            if (fresh.Count > 1)
-            {
-                return SessionChoice.Picker;
-            }
+            return SessionChoice.Picker;
+        }
 
-            candidate = fresh.SingleOrDefault();
+        var candidate = fresh.SingleOrDefault();
+        if (candidate is null && request.SelectedSid is { } sid)
+        {
+            candidate = Live(l => Hinted(l) && string.Equals(l.Session.Sid, sid, StringComparison.Ordinal));
         }
 
         if (candidate is null)

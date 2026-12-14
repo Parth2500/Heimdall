@@ -77,3 +77,18 @@ flowchart TD
 ```
 
 Every `invalid_grant` looks the same to the caller (D5). Only the audit log has the real reason.
+
+## Account choice (D51)
+
+```mermaid
+flowchart TD
+    A(["GET /authorize"]) --> C{"Which session serves the request?"}
+    C -- "One fits" --> OK["Continue: consent or code"]
+    C -- "Empty list, or prompt=login" --> L["/account/login: email step, then password step"]
+    C -- "Several, only signed-out, or select_account" --> P["/account/select-account"]
+    P -- "Signed-in account" --> S["POST /session/v1/select, then /authorize/resume"]
+    P -- "Signed out, or another account" --> L
+    L --> R["POST /session/v1/login, then /authorize/resume"]
+    S --> OK
+    R --> OK
+```

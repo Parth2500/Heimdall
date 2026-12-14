@@ -44,7 +44,7 @@ Open `index.html` in a browser. It lists each screen with a light and a dark ver
 - The mockups load IBM Plex from Google Fonts. Production pages must serve fonts from their own origin (N5, U8).
 - The data in the mockups is example data: accounts, dates, places, sessions and codes.
 - The mockups use flexbox and grid. Production emails need table layout, inline styles and a plain-text version.
-- Many screens show features that do not exist yet: sign-up, invitations, other providers, two-step sign-in, passkeys, device sign-in, the account picker (#41), stored consent and the account portal (Phase 3).
+- Many screens show features that do not exist yet: sign-up, invitations, other providers, two-step verification, passkeys, device sign-in, stored consent and the account portal (Phase 3).
 
 ## Sources
 

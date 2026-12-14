@@ -130,6 +130,8 @@ The idle timeout moves only for the session that `/authorize` uses. A view of th
 
 Each step has its tests and one commit.
 
+Step 4 is done (2026-12-14): U18 in the front-end design. One rule is new against P5 (D55): `/session/v1/accounts` also names the account to confirm for `prompt=login` and `max_age`. One part of the sign-out table (D31) is not built: the confirm page does not mark the hinted account first.
+
 Step 3 is done (2026-11-12): D31 and D33 changed, D55, DR-014. `/session/v1/me` did not change: no page uses it for a request. Two rules are sharper than P5: an ended session is never a candidate, so one live session beside signed-out rows serves the request; and an `id_token_hint` also limits a selection on the picker.
 
 Step 2 is done (2026-11-12): D51 to D54 in the threat model. One rule is new against P5: a sign-in after the request was created counts as the user's choice, when it is the only one. Without it, `prompt=login` and "Use another account" would need the login API to record a selection. P9 no longer needs that, so the login API does not change.

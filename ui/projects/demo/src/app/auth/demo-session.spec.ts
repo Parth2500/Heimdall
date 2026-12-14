@@ -97,6 +97,13 @@ describe('DemoSession.start', () => {
     expect(session.state()).toBe('signed-out');
   });
 
+  it('asks Heimdall for the account picker to switch account', async () => {
+    await session.switchAccount();
+
+    expect(oidc.authorize).toHaveBeenCalledOnce();
+    expect(oidc.authorize.mock.calls[0][1].customParams.prompt).toBe('select_account');
+  });
+
   it('goes to /authorize when discovery answers', async () => {
     await session.signIn();
 

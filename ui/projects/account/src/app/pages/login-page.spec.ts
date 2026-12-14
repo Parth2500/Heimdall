@@ -1,15 +1,34 @@
-import { TestBed } from '@angular/core/testing';
-import { SessionApi, SessionApiError } from '../session/session-api';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Accounts, SessionApi, SessionApiError } from '../session/session-api';
 import { BrowserNavigation } from '../session/flow';
 import { REQUEST_ID, fakeNavigation, routeWith, text } from '../testing';
 import { LoginPage, isRefusal, messageFor } from './login-page';
 
-async function render(query: Record<string, string>, login = vi.fn()) {
+const NO_ACCOUNTS: Accounts = {
+  accounts: [],
+  can_add: true,
+  client_name: null,
+  login_hint: null,
+  sign_in_sid: null,
+};
+
+const ALICE = { sid: 'sid-a', email: 'alice@acme.localhost', state: 'signed_in' } as const;
+
+async function render(
+  query: Record<string, string>,
+  login = vi.fn(),
+  accounts: Partial<Accounts> = {},
+  state: Record<string, unknown> = {},
+) {
+  history.replaceState(state, '');
   const navigation = fakeNavigation();
   TestBed.configureTestingModule({
     providers: [
       routeWith(query),
-      { provide: SessionApi, useValue: { login } },
+      {
+        provide: SessionApi,
+        useValue: { login, accounts: vi.fn().mockResolvedValue({ ...NO_ACCOUNTS, ...accounts }) },
+      },
       { provide: BrowserNavigation, useValue: navigation },
     ],
   });
@@ -18,16 +37,26 @@ async function render(query: Record<string, string>, login = vi.fn()) {
   return { fixture, root: fixture.nativeElement as HTMLElement, navigation, login };
 }
 
-async function fill(root: HTMLElement, email: string, password: string) {
-  for (const [id, value] of [
-    ['email', email],
-    ['password', password],
-  ]) {
-    const input = root.querySelector<HTMLInputElement>(`#${id}`)!;
-    input.value = value;
-    input.dispatchEvent(new Event('input'));
-  }
+function type(root: HTMLElement, id: string, value: string) {
+  const input = root.querySelector<HTMLInputElement>(`#${id}`)!;
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
 }
+
+async function send(fixture: ComponentFixture<LoginPage>) {
+  (fixture.nativeElement as HTMLElement).querySelector('form')!.dispatchEvent(new Event('submit'));
+  await fixture.whenStable();
+}
+
+/** Takes the email step, then types the password. */
+async function fill(fixture: ComponentFixture<LoginPage>, email: string, password: string) {
+  const root = fixture.nativeElement as HTMLElement;
+  type(root, 'email', email);
+  await send(fixture);
+  type(root, 'password', password);
+}
+
+const heading = (root: HTMLElement) => root.querySelector('h1')?.textContent?.trim();
 
 describe('LoginPage', () => {
   it('shows no form without a valid request_id', async () => {
@@ -48,6 +77,7 @@ describe('LoginPage', () => {
 
   it('shows the password with an eye toggle inside the field', async () => {
     const { fixture, root } = await render({ request_id: REQUEST_ID });
+    await fill(fixture, 'alice@acme.localhost', '');
     const toggle = root.querySelector<HTMLButtonElement>('.hd-input-toggle')!;
     expect(toggle.getAttribute('aria-label')).toBe('Show password');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
@@ -59,24 +89,79 @@ describe('LoginPage', () => {
     expect(root.querySelector('#password')?.getAttribute('type')).toBe('text');
   });
 
-  it('names the action Sign in, in the heading and on the button', async () => {
-    const { root } = await render({ request_id: REQUEST_ID });
+  it('asks for the email first, then for the password, without a call in between', async () => {
+    const { fixture, root, login } = await render({ request_id: REQUEST_ID });
+    expect(heading(root)).toBe('Sign in');
+    expect(root.querySelector('#password')).toBeNull();
 
-    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Sign in');
-    expect(root.querySelector('button[type=submit]')?.textContent?.trim()).toBe('Sign in');
+    type(root, 'email', 'alice@acme.localhost');
+    await send(fixture);
+
+    expect(heading(root)).toBe('Enter your password');
+    expect(root.querySelector('#password')).not.toBeNull();
+    expect(root.querySelector<HTMLInputElement>('input[autocomplete=username]')!.value).toBe(
+      'alice@acme.localhost',
+    );
+    expect(login).not.toHaveBeenCalled();
   });
 
-  it('asks for the email first when the form is empty', async () => {
-    const { fixture, root, login } = await render({ request_id: REQUEST_ID });
+  it('asks for the email when the email step is empty', async () => {
+    const { fixture, root } = await render({ request_id: REQUEST_ID });
 
-    root.querySelector('form')!.dispatchEvent(new Event('submit'));
-    await fixture.whenStable();
+    await send(fixture);
 
-    expect(login).not.toHaveBeenCalled();
     expect(root.querySelector('[role=alert]')?.textContent).toContain('Enter your email address.');
     expect(root.querySelector('#email')?.getAttribute('aria-invalid')).toBe('true');
     // A missing field is not a refusal: Heimdall did not answer anything yet.
     expect(root.querySelector('hd-card')?.getAttribute('data-state')).toBe('idle');
+  });
+
+  it('fills the email from login_hint and names the client', async () => {
+    const { root } = await render({ request_id: REQUEST_ID }, vi.fn(), {
+      login_hint: 'alice@acme.localhost',
+      client_name: 'Huginn',
+    });
+
+    expect(root.querySelector<HTMLInputElement>('#email')!.value).toBe('alice@acme.localhost');
+    expect(text(root)).toContain('to continue to Huginn');
+  });
+
+  it('asks a signed-in account that the request names to confirm with its password', async () => {
+    const { root } = await render({ request_id: REQUEST_ID }, vi.fn(), {
+      accounts: [ALICE],
+      sign_in_sid: 'sid-a',
+    });
+
+    expect(heading(root)).toBe('Confirm it is you');
+    expect(root.querySelector('#email')).toBeNull();
+    expect(text(root)).toContain('alice@acme.localhost');
+    expect(root.querySelector('a.hd-link')?.getAttribute('href')).toBe(
+      `/account/select-account?request_id=${REQUEST_ID}`,
+    );
+  });
+
+  it('opens the password step for the email that the picker passed', async () => {
+    const { root } = await render(
+      { request_id: REQUEST_ID },
+      vi.fn(),
+      {},
+      { email: 'bob@acme.localhost' },
+    );
+
+    expect(heading(root)).toBe('Enter your password');
+    expect(text(root)).toContain('bob@acme.localhost');
+  });
+
+  it('starts empty for another account, also when the request names one', async () => {
+    const { root } = await render(
+      { request_id: REQUEST_ID },
+      vi.fn(),
+      { accounts: [ALICE], sign_in_sid: 'sid-a', login_hint: 'alice@acme.localhost' },
+      { another: true },
+    );
+
+    expect(heading(root)).toBe('Sign in');
+    expect(root.querySelector<HTMLInputElement>('#email')!.value).toBe('');
   });
 
   it('sends the browser only to the resume path after sign-in', async () => {
@@ -84,10 +169,9 @@ describe('LoginPage', () => {
       { request_id: REQUEST_ID, return_to: 'https://evil.example' },
       vi.fn().mockResolvedValue(undefined),
     );
-    await fill(root, ' alice@acme.localhost ', 'correct horse');
+    await fill(fixture, ' alice@acme.localhost ', 'correct horse');
 
-    root.querySelector('form')!.dispatchEvent(new Event('submit'));
-    await fixture.whenStable();
+    await send(fixture);
 
     expect(login).toHaveBeenCalledWith('alice@acme.localhost', 'correct horse');
     expect(navigation.assign).toHaveBeenCalledWith(
@@ -101,10 +185,9 @@ describe('LoginPage', () => {
       { request_id: REQUEST_ID },
       vi.fn().mockRejectedValue(new SessionApiError(401, 'invalid_credentials', null)),
     );
-    await fill(root, 'alice@acme.localhost', 'wrong');
+    await fill(fixture, 'alice@acme.localhost', 'wrong');
 
-    root.querySelector('form')!.dispatchEvent(new Event('submit'));
-    await fixture.whenStable();
+    await send(fixture);
 
     expect(root.querySelector('[role=alert]')?.textContent).toContain(
       'The email or the password is not correct.',
@@ -118,10 +201,9 @@ describe('LoginPage', () => {
       { request_id: REQUEST_ID },
       vi.fn().mockRejectedValue(new SessionApiError(0, null, null)),
     );
-    await fill(root, 'alice@acme.localhost', 'secret');
+    await fill(fixture, 'alice@acme.localhost', 'secret');
 
-    root.querySelector('form')!.dispatchEvent(new Event('submit'));
-    await fixture.whenStable();
+    await send(fixture);
 
     expect(root.querySelector('[role=alert]')).not.toBeNull();
     expect(root.querySelector('hd-card')?.getAttribute('data-state')).toBe('idle');
@@ -139,6 +221,13 @@ describe('isRefusal', () => {
 });
 
 describe('messageFor', () => {
+  it('says that the account list is full', () => {
+    const full = new SessionApiError(409, 'session_limit', null);
+
+    expect(messageFor(full)).toContain('five signed-in accounts');
+    expect(isRefusal(full)).toBe(false);
+  });
+
   it('names the wait from Retry-After and never says locked', () => {
     const message = messageFor(new SessionApiError(429, null, 30));
 

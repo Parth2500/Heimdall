@@ -284,6 +284,24 @@ public class LogoutServiceTests
     }
 
     [Fact]
+    public async Task The_app_hears_of_no_sign_out_while_another_account_stays_signed_in()
+    {
+        // The app's account can be the one that stays. A redirect would tell the app that its sign-out worked.
+        var bob = User.Create(Guid.CreateVersion7(), _tenant.Id, "bob@example.com", "hash", Now.AddDays(-1));
+        _users.Add(bob);
+        var bobCookie = Base64Url.EncodeToString(Guid.NewGuid().ToByteArray().Concat(Guid.NewGuid().ToByteArray()).ToArray());
+        _sessions.Add(Session.Start(TokenHash.Compute(bobCookie), OtherSid, _tenant.Id, bob.Id, TimeSpan.FromHours(12), Now));
+        var cookie = SignedIn();
+        var target = new LogoutTarget(_spa.Id, Bye, "xyz");
+
+        var one = await _service.ConfirmAsync(Context, bobCookie + "." + cookie, target, OtherSid, CancellationToken.None);
+        var last = await _service.ConfirmAsync(Context, bobCookie + "." + cookie, target, SessionOf(cookie).Sid, CancellationToken.None);
+
+        Assert.Same(LogoutSignedOut.Instance, one);
+        Assert.Equal(new LogoutRedirect(Bye, "xyz"), last);
+    }
+
+    [Fact]
     public async Task Confirmed_sign_out_with_a_sid_outside_the_list_ends_nothing()
     {
         // The sid selects only inside the list of the cookie (D29). Bob's session is live in another browser.

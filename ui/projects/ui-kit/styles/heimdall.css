@@ -408,6 +408,50 @@ code,
   color: inherit;
 }
 
+.hd-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 2px solid var(--hd-ink);
+}
+
+.hd-row {
+  display: flex;
+  align-items: center;
+  gap: var(--hd-3);
+  border-bottom: 1px solid var(--hd-line);
+}
+
+.hd-row__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 3.25rem;
+  align-content: center;
+  padding: var(--hd-2) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.hd-row__text {
+  cursor: pointer;
+}
+
+.hd-link {
+  padding: var(--hd-2) 0;
+  border: 0;
+  background: none;
+  color: var(--hd-link);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .hd-note {
   padding-top: var(--hd-4);
   border-top: 1px solid var(--hd-line);
@@ -454,6 +498,12 @@ code,
 
   .hd-button {
     border-color: ButtonText;
+  }
+
+  button.hd-row__text,
+  button.hd-link {
+    border: 2px solid ButtonText;
+    padding-inline: var(--hd-2);
   }
 
   :focus-visible {

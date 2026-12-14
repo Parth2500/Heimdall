@@ -32,6 +32,13 @@ import { DemoSession } from './auth/demo-session';
           <button
             type="button"
             class="hd-button hd-button--quiet"
+            (click)="session.switchAccount()"
+          >
+            Switch account
+          </button>
+          <button
+            type="button"
+            class="hd-button hd-button--quiet"
             (click)="signOut()"
             [attr.aria-disabled]="signingOut()"
           >

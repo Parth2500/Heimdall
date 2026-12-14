@@ -534,4 +534,22 @@ public sealed class AuthorizeEndpointTests
         using var done = await setup.Browser.SendAsync(HttpMethod.Get, $"oauth/v1/authorize/resume?request_id={requestId}");
         Assert.Equal(Email, await CodeEmailAsync(setup, QueryOf(done, out _)["code"]));
     }
+
+    [DockerTheory]
+    [InlineData("prompt", "login", null, true)]
+    [InlineData("max_age", "60", null, true)]
+    [InlineData("prompt", "login", Email, true)]
+    [InlineData("prompt", "login", "carol@example.com", false)]
+    public async Task The_one_account_that_a_request_asks_to_sign_in_again_is_named(string name, string value, string? loginHint, bool named)
+    {
+        await using var setup = await SetUpAsync();
+        setup.Api.Time.Advance(TimeSpan.FromSeconds(90));
+        (string, string)[] parameters = loginHint is null ? [(name, value)] : [(name, value), ("login_hint", loginHint)];
+        using var first = await setup.Browser.SendAsync(HttpMethod.Get, AuthorizeUrl(parameters));
+        var requestId = QueryOf(first, out _)["request_id"];
+        var accounts = await AccountsAsync(setup, requestId);
+        var expected = named ? SidOf(accounts, Email) : null;
+
+        Assert.Equal(expected, accounts.TryGetProperty("sign_in_sid", out var sid) ? sid.GetString() : null);
+    }
 }

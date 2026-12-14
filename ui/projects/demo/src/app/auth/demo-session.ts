@@ -99,7 +99,7 @@ export class DemoSession {
    * so the page would wait forever. The demo checks discovery itself and says what went wrong.
    * In development the usual cause is a certificate that the browser has not accepted yet.
    */
-  async signIn(): Promise<void> {
+  async signIn(params: Record<string, string> = {}): Promise<void> {
     this.stateSignal.set('redirecting');
     this.errorSignal.set(null);
     this.signedOutHere.set(false);
@@ -114,7 +114,13 @@ export class DemoSession {
     // dpop_jkt binds the code to the key (RFC 9449, section 10). Only a key that survives the
     // redirect can redeem it, so a key in memory only sends no dpop_jkt.
     const { jkt, persisted } = await this.dpop.thumbprint();
-    this.oidc.authorize(undefined, persisted ? { customParams: { dpop_jkt: jkt } } : undefined);
+    const customParams = persisted ? { ...params, dpop_jkt: jkt } : params;
+    this.oidc.authorize(undefined, Object.keys(customParams).length ? { customParams } : undefined);
+  }
+
+  /** Signs in again and lets the user choose the account (`prompt=select_account`, #41). */
+  switchAccount(): Promise<void> {
+    return this.signIn({ prompt: 'select_account' });
   }
 
   /** Asks the library for new tokens now. The library sends the refresh token. */
