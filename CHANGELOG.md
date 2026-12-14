@@ -6,6 +6,15 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-14
+
+- Added: the account picker page at `/account/select-account`. The server redirected there before, but did not serve the page (#41).
+- Changed: the sign-in page asks for the email first, then for the password (U18).
+- Added: the sign-out confirm page lists several accounts and ends one or all.
+- Changed: `/session/v1/accounts` sets `sign_in_sid` also for `prompt=login` and `max_age`, when one signed-in account fits.
+- Added: "Switch account" in the demo SPA.
+- Fixed: the integration tests pin `Microsoft.Bcl.Cryptography` 10.0.16 (GHSA-jhxf-6qff-p2jg). The server did not reference the package.
+
 #### 2026-12-05
 
 - Added: operators must offer the hybrid post-quantum key exchange `X25519MLKEM768` at every TLS endpoint in front of Heimdall. Kestrel on Linux with OpenSSL 3.5 or later offers it by default. See the runbook for the check (D56).

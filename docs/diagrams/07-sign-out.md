@@ -34,6 +34,8 @@ sequenceDiagram
     end
 ```
 
+With several signed-in accounts, the confirm page lists them. The user ends one account (`sid` in the body) or all accounts (no `sid`).
+
 A cross-site page can send the browser to `/oauth/v1/logout`, but it cannot get the ID token of this session. So it reaches only the confirm page (logout CSRF).
 
 ## Back-channel delivery

@@ -50,9 +50,17 @@ async function act(page) {
     const now = page.url();
     let leave;
     if (now.includes('/account/login?')) {
-      await page.getByLabel('Email').fill(EMAIL);
+      // Two steps (U18). A request that names the account starts at the password step.
+      const email = page.locator('#email');
+      if (await email.isVisible()) {
+        await email.fill(EMAIL);
+        await page.getByRole('button', { name: 'Continue' }).click();
+      }
       await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
       leave = page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    } else if (now.includes('/account/select-account?')) {
+      // A browser that signed out still lists the account. Its row opens the password step.
+      leave = page.getByRole('button', { name: EMAIL }).first().click();
     } else if (now.includes('/account/consent?')) {
       // prompt=consent shows the consent page also for a client that needs no consent.
       leave = page.getByRole('button', { name: 'Allow', exact: true }).click();
