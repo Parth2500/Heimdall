@@ -51,6 +51,8 @@ async function act(page) {
     let leave;
     if (now.includes('/account/login?')) {
       // Two steps (U18). A request that names the account starts at the password step.
+      // The form renders after the account list loads, so wait for a field before the check.
+      await page.locator('#email, #password').first().waitFor();
       const email = page.locator('#email');
       if (await email.isVisible()) {
         await email.fill(EMAIL);

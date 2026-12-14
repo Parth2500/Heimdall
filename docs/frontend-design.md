@@ -345,7 +345,8 @@ Status: **Approved** by the owner on 2026-12-14, built with issue #41 from the a
 | `/account/login`, email step | The email field and "Continue". The step calls no endpoint, so it cannot show whether an account exists. `login_hint` fills the field. |
 | `/account/login`, password step | "Enter your password", with "Change email" or "Switch account". |
 | `/account/login`, again | "Confirm it is you" with a fixed email, when the request asks a signed-in account for its password again. |
-| `/account/logout`, several accounts | One "Sign out" for each account, and "Sign out of all". |
+| `/account/logout`, several accounts | One "Sign out" for each account, and "Sign out of all". After one account, the page stays and names it. The app gets no redirect while an account stays signed in. |
+| `/account/logout`, no account list | "Sign out of all accounts". |
 
 The picker passes an email to the login page in the navigation state, not in the URL (U4). `sign_in_sid` also names an account for `prompt=login` and `max_age`, when exactly one signed-in account fits the request.
 

@@ -35,45 +35,40 @@ import { PageFrame } from './page-frame';
         </div>
       }
 
-      @if (live(); as accounts) {
-        @if (accounts.length > 1) {
-          <ul class="hd-rows">
-            @for (account of accounts; track account.sid) {
-              <li class="hd-row">
-                <span class="hd-row__text">{{ account.email }}</span>
-                <button
-                  class="hd-link"
-                  type="button"
-                  [attr.aria-label]="'Sign out ' + account.email"
-                  [attr.aria-disabled]="busy()"
-                  (click)="signOut(account.sid)"
-                >
-                  Sign out
-                </button>
-              </li>
-            }
-          </ul>
-        }
-        <div class="hd-actions">
-          <button
-            class="hd-button hd-button--block"
-            type="button"
-            [attr.aria-disabled]="busy()"
-            (click)="signOut(null)"
-          >
-            {{ accounts.length > 1 ? 'Sign out of all' : 'Sign out' }}
-          </button>
-        </div>
-      } @else if (unknown()) {
-        <div class="hd-problem" role="alert">
-          <hd-icon class="hd-problem__icon" name="alert" />
-          <p class="hd-problem__title">There is a problem</p>
-          <p>Heimdall could not read your accounts.</p>
-        </div>
-        <button class="hd-button hd-button--block" type="button" (click)="load()">Try again</button>
-      } @else {
-        <p class="hd-muted" role="status">Loading.</p>
+      @if (ended(); as email) {
+        <p role="status">{{ email }} is signed out.</p>
       }
+
+      @if ((live()?.length ?? 0) > 1) {
+        <ul class="hd-rows">
+          @for (account of live(); track account.sid) {
+            <li class="hd-row">
+              <span class="hd-row__text">{{ account.email }}</span>
+              <button
+                class="hd-link"
+                type="button"
+                [attr.aria-label]="'Sign out ' + account.email"
+                [attr.aria-disabled]="busy()"
+                (click)="signOut(account)"
+              >
+                Sign out
+              </button>
+            </li>
+          }
+        </ul>
+      }
+
+      <!-- Signing out of everything needs no list, so a failed or slow list never blocks it. -->
+      <div class="hd-actions">
+        <button
+          class="hd-button hd-button--block"
+          type="button"
+          [attr.aria-disabled]="busy()"
+          (click)="signOut(null)"
+        >
+          {{ allLabel() }}
+        </button>
+      </div>
       <p class="hd-small hd-muted">To stay signed in, close this tab.</p>
     </acct-page>
   `,
@@ -90,36 +85,45 @@ export class LogoutPage {
   protected readonly busy = signal(false);
   protected readonly problem = signal(false);
   private readonly done = signal(false);
-  /** The signed-in accounts, or null until Heimdall answers. */
+  /** The signed-in accounts, or null when Heimdall has not answered. */
   protected readonly live = signal<readonly Account[] | null>(null);
-  protected readonly unknown = signal(false);
+  protected readonly ended = signal<string | null>(null);
+  protected readonly allLabel = computed(() => {
+    const accounts = this.live();
+    if (!accounts) {
+      return 'Sign out of all accounts';
+    }
+    return accounts.length > 1 ? 'Sign out of all' : 'Sign out';
+  });
 
   constructor() {
     void this.load();
   }
 
-  protected async load(): Promise<void> {
-    this.unknown.set(false);
-    try {
-      const list = await this.api.accounts();
-      this.live.set(list.accounts.filter((a) => a.state === 'signed_in'));
-    } catch {
-      this.unknown.set(true);
-    }
+  private async load(): Promise<void> {
+    const list = await this.api.accounts().catch(() => null);
+    this.live.set(list?.accounts.filter((a) => a.state === 'signed_in') ?? null);
   }
 
   protected readonly cardState = computed<CardState>(() =>
     this.done() ? 'crossing' : this.busy() ? 'busy' : 'idle',
   );
 
-  protected async signOut(sid: string | null): Promise<void> {
+  protected async signOut(account: Account | null): Promise<void> {
     if (this.busy()) {
       return;
     }
     this.busy.set(true);
     this.problem.set(false);
     try {
-      const result = await this.api.logout(this.logoutRequest, sid);
+      const result = await this.api.logout(this.logoutRequest, account?.sid ?? null);
+      if (account && (this.live()?.length ?? 0) > 1) {
+        // Other accounts stay signed in, so the signed-out page would be wrong.
+        this.ended.set(account.email);
+        await this.load();
+        this.busy.set(false);
+        return;
+      }
       this.done.set(true);
       this.navigation.assign(
         isSafeDestination(result?.redirect_to) ? result.redirect_to : '/account/signed-out',

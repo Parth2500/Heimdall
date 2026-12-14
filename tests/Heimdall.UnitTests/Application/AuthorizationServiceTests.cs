@@ -1612,6 +1612,23 @@ public class AuthorizationServiceTests
         Assert.Null(list.SignInSid);
     }
 
+    [Fact]
+    public async Task A_sign_in_after_a_selection_is_the_newer_choice()
+    {
+        var bob = AddBob();
+        var alice = SignedIn(Now.AddMinutes(-5));
+        var cookie = alice + "." + SignedIn(Now.AddMinutes(-5), bob, BobSid);
+        var login = Assert.IsType<AuthorizeSelectAccount>(await Authorize(Valid(("max_age", "60")), cookie));
+        var request = login.RequestId.ToString();
+        await _service.SelectAsync(Context, request, cookie, "sid-for-tests-00000000", CancellationToken.None);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        var again = alice + "." + SignedIn(_time.GetUtcNow(), bob, "sid-of-bob-again-00000");
+
+        await Resume(request, again);
+
+        Assert.Equal(bob.Id, CodeUser());
+    }
+
     private async Task<string?> NamedFor(Dictionary<string, string> parameters, string cookie)
     {
         var outcome = await Authorize(parameters, cookie);

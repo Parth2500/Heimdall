@@ -140,11 +140,31 @@ describe('LogoutPage', () => {
     expect(logout).toHaveBeenCalledWith('CfDJ8sealed_value-1', null);
   });
 
-  it('offers no sign-out button until it knows the accounts', async () => {
+  it('can still sign out of everything when the account list fails', async () => {
+    const logout = vi.fn().mockResolvedValue({ redirect_to: '/account/signed-out?logout=done' });
     const accounts = vi.fn().mockRejectedValue(new SessionApiError(0, null, null));
-    const { root } = await render({ logout: vi.fn(), accounts });
+    const { fixture, root } = await render({ logout, accounts });
 
-    expect(signOutButton(root)).toBeUndefined();
-    expect(text(root)).toContain('Try again');
+    Array.from(root.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Sign out of all accounts')!
+      .click();
+    await fixture.whenStable();
+
+    expect(logout).toHaveBeenCalledWith('CfDJ8sealed_value-1', null);
+  });
+
+  it('stays and says so while another account is signed in', async () => {
+    const logout = vi.fn().mockResolvedValue({ redirect_to: '/account/signed-out?logout=done' });
+    const accounts = two();
+    const { fixture, root, navigation } = await render({ logout, accounts });
+
+    root.querySelector<HTMLButtonElement>('[aria-label="Sign out bob@acme.localhost"]')!.click();
+    await fixture.whenStable();
+
+    expect(navigation.assign).not.toHaveBeenCalled();
+    expect(accounts).toHaveBeenCalledTimes(2);
+    expect(root.querySelector('[role=status]')?.textContent).toContain(
+      'bob@acme.localhost is signed out.',
+    );
   });
 });

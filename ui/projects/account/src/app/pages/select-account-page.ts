@@ -77,7 +77,7 @@ import { NoSignInStatement, NoSignInText } from './no-sign-in-text';
           }
           <p class="hd-note"><a class="hd-link" href="/account/logout">Sign out</a></p>
         } @else if (problem()) {
-          <button class="hd-button hd-button--block" type="button" (click)="load()">
+          <button class="hd-button hd-button--block" type="button" (click)="retry()">
             Try again
           </button>
         } @else {
@@ -110,7 +110,12 @@ export class SelectAccountPage {
     void this.load();
   }
 
-  protected async load(): Promise<void> {
+  protected retry(): Promise<void> {
+    this.problem.set(null);
+    return this.load();
+  }
+
+  private async load(): Promise<void> {
     if (!this.requestId) {
       return;
     }

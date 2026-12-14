@@ -121,6 +121,19 @@ describe('SelectAccountPage', () => {
     expect(navigation.assign).not.toHaveBeenCalled();
   });
 
+  it('drops the problem when the retry works', async () => {
+    const accounts = vi
+      .fn()
+      .mockRejectedValueOnce(new SessionApiError(0, null, null))
+      .mockResolvedValue(LIST);
+    const { root, click } = await render({ accounts });
+
+    await click('Try again');
+
+    expect(text(root)).toContain('alice@acme.localhost');
+    expect(root.querySelector('[role=alert]')).toBeNull();
+  });
+
   it('calls nothing without a valid request_id', async () => {
     const accounts = vi.fn();
     const { root } = await render({ accounts }, {});
