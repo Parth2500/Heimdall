@@ -17,8 +17,9 @@ interface Problem {
 }
 
 /**
- * The login page (U4). It signs in through the JSON API, then sends the browser to the fixed
- * resume path. It reads only `request_id` from the URL.
+ * The login page (U4, U18). It asks for the email, then for the password, and signs in with one
+ * call. The email step calls nothing, so it cannot show whether an account exists. It reads only
+ * `request_id` from the URL. The picker passes an email in the navigation state, never in the URL.
  */
 @Component({
   selector: 'acct-login-page',
@@ -27,14 +28,18 @@ interface Problem {
     <acct-page [state]="cardState()">
       <div hdStatement>
         @if (requestId) {
-          <h1 class="hd-title">Sign in</h1>
-          <p class="hd-subtitle">to continue to the app that asked</p>
+          <h1 class="hd-title">{{ title() }}</h1>
+          <p class="hd-subtitle">to continue to {{ clientName() ?? 'the app that asked' }}</p>
         } @else {
           <acct-no-sign-in-statement />
         }
       </div>
 
       @if (requestId; as id) {
+        @if (!ready()) {
+          <p class="hd-muted" role="status">Loading.</p>
+        }
+
         @if (problem(); as p) {
           <div class="hd-problem" role="alert" tabindex="-1" #problemBox>
             <hd-icon class="hd-problem__icon" name="alert" />
@@ -49,69 +54,90 @@ interface Problem {
           </div>
         }
 
-        <form class="hd-stack" novalidate (submit)="submit($event, id)">
-          <div class="hd-field">
-            <label class="hd-label" for="email">Email address</label>
-            @if (problem()?.field === 'email') {
-              <p class="hd-field-error" id="email-error">
-                <span class="hd-visually-hidden">Error:</span> {{ problem()?.message }}
+        @if (ready()) {
+          <form class="hd-stack" novalidate (submit)="submit($event, id)">
+            @if (step() === 'email') {
+              <div class="hd-field">
+                <label class="hd-label" for="email">Email address</label>
+                @if (problem()?.field === 'email') {
+                  <p class="hd-field-error" id="email-error">
+                    <span class="hd-visually-hidden">Error:</span> {{ problem()?.message }}
+                  </p>
+                }
+                <input
+                  class="hd-input"
+                  #emailInput
+                  id="email"
+                  name="email"
+                  type="email"
+                  autocomplete="username"
+                  spellcheck="false"
+                  autocapitalize="none"
+                  required
+                  [attr.aria-invalid]="problem()?.field === 'email' ? 'true' : null"
+                  [attr.aria-describedby]="problem()?.field === 'email' ? 'email-error' : null"
+                  [value]="email()"
+                  (input)="email.set(value($event))"
+                />
+              </div>
+            } @else {
+              <p>
+                <strong>{{ email() }}</strong>
+                @if (fixed()) {
+                  <a class="hd-link" [href]="'/account/select-account?request_id=' + id">
+                    Switch account
+                  </a>
+                } @else {
+                  <button type="button" class="hd-link" (click)="changeEmail()">
+                    Change email
+                  </button>
+                }
               </p>
-            }
-            <input
-              class="hd-input"
-              id="email"
-              name="email"
-              type="email"
-              autocomplete="username"
-              spellcheck="false"
-              autocapitalize="none"
-              required
-              [attr.aria-invalid]="problem()?.field === 'email' ? 'true' : null"
-              [attr.aria-describedby]="problem()?.field === 'email' ? 'email-error' : null"
-              [value]="email()"
-              (input)="email.set(value($event))"
-            />
-          </div>
+              <input type="email" name="email" autocomplete="username" hidden [value]="email()" />
 
-          <div class="hd-field">
-            <label class="hd-label" for="password">Password</label>
-            @if (problem()?.field === 'password') {
-              <p class="hd-field-error" id="password-error">
-                <span class="hd-visually-hidden">Error:</span> {{ problem()?.message }}
-              </p>
+              <div class="hd-field">
+                <label class="hd-label" for="password">Password</label>
+                @if (problem()?.field === 'password') {
+                  <p class="hd-field-error" id="password-error">
+                    <span class="hd-visually-hidden">Error:</span> {{ problem()?.message }}
+                  </p>
+                }
+                <div class="hd-input-wrap">
+                  <input
+                    class="hd-input"
+                    #passwordInput
+                    id="password"
+                    name="password"
+                    [type]="showPassword() ? 'text' : 'password'"
+                    autocomplete="current-password"
+                    required
+                    [attr.aria-invalid]="problem()?.field === 'password' ? 'true' : null"
+                    [attr.aria-describedby]="
+                      problem()?.field === 'password' ? 'password-error' : null
+                    "
+                    [value]="password()"
+                    (input)="password.set(value($event))"
+                  />
+                  <!-- A toggle button: the name stays "Show password", aria-pressed says if it is shown. -->
+                  <button
+                    type="button"
+                    class="hd-input-toggle"
+                    aria-label="Show password"
+                    [attr.aria-pressed]="showPassword()"
+                    aria-controls="password"
+                    (click)="showPassword.set(!showPassword())"
+                  >
+                    <hd-icon [name]="showPassword() ? 'eye-off' : 'eye'" />
+                  </button>
+                </div>
+              </div>
             }
-            <div class="hd-input-wrap">
-              <input
-                class="hd-input"
-                #passwordInput
-                id="password"
-                name="password"
-                [type]="showPassword() ? 'text' : 'password'"
-                autocomplete="current-password"
-                required
-                [attr.aria-invalid]="problem()?.field === 'password' ? 'true' : null"
-                [attr.aria-describedby]="problem()?.field === 'password' ? 'password-error' : null"
-                [value]="password()"
-                (input)="password.set(value($event))"
-              />
-              <!-- A toggle button: the name stays "Show password", aria-pressed says if it is shown. -->
-              <button
-                type="button"
-                class="hd-input-toggle"
-                aria-label="Show password"
-                [attr.aria-pressed]="showPassword()"
-                aria-controls="password"
-                (click)="showPassword.set(!showPassword())"
-              >
-                <hd-icon [name]="showPassword() ? 'eye-off' : 'eye'" />
-              </button>
-            </div>
-          </div>
 
-          <button class="hd-button hd-button--block" type="submit" [attr.aria-disabled]="busy()">
-            {{ busy() ? 'Signing in' : 'Sign in' }}
-          </button>
-        </form>
+            <button class="hd-button hd-button--block" type="submit" [attr.aria-disabled]="busy()">
+              {{ step() === 'email' ? 'Continue' : busy() ? 'Signing in' : 'Sign in' }}
+            </button>
+          </form>
+        }
 
         <p class="hd-note">
           After you sign in, Heimdall sends you back to the app that asked. Heimdall never asks for
@@ -127,6 +153,7 @@ export class LoginPage {
   private readonly api = inject(SessionApi);
   private readonly navigation = inject(BrowserNavigation);
   private readonly problemBox = viewChild<ElementRef<HTMLElement>>('problemBox');
+  private readonly emailInput = viewChild<ElementRef<HTMLInputElement>>('emailInput');
   private readonly passwordInput = viewChild<ElementRef<HTMLInputElement>>('passwordInput');
 
   protected readonly requestId = requestIdOrNull(
@@ -138,6 +165,23 @@ export class LoginPage {
   protected readonly busy = signal(false);
   protected readonly problem = signal<Problem | null>(null);
   private readonly crossing = signal(false);
+  protected readonly ready = signal(false);
+  protected readonly step = signal<Field>('email');
+  /** True when the email comes from a listed account, so the page does not edit it. */
+  protected readonly fixed = signal(false);
+  private readonly confirming = signal(false);
+  protected readonly clientName = signal<string | null>(null);
+
+  protected readonly title = computed(() => {
+    if (this.step() === 'email') {
+      return 'Sign in';
+    }
+    return this.confirming() ? 'Confirm it is you' : 'Enter your password';
+  });
+
+  constructor() {
+    void this.load();
+  }
 
   /** The card shows the attempt: checking, refused, or crossing to the app. */
   protected readonly cardState = computed<CardState>(() => {
@@ -150,6 +194,40 @@ export class LoginPage {
     return this.problem()?.refused ? 'refused' : 'idle';
   });
 
+  private async load(): Promise<void> {
+    if (!this.requestId) {
+      return;
+    }
+    // Set by the account picker. Only a hint for the form: Heimdall still checks the password.
+    const state = (history.state ?? {}) as { email?: unknown; another?: unknown };
+    const list = await this.api.accounts(this.requestId).catch(() => null);
+    this.clientName.set(list?.client_name ?? null);
+
+    const named = list?.accounts.find((a) => a.sid === list.sign_in_sid);
+    const known = typeof state.email === 'string' ? state.email : null;
+    const email = known ?? (state.another ? null : named?.email);
+    if (email) {
+      this.email.set(email);
+      this.fixed.set(true);
+      this.confirming.set(known === null && named?.state === 'signed_in');
+      this.step.set('password');
+    } else if (!state.another) {
+      this.email.set(list?.login_hint ?? '');
+    }
+    this.ready.set(true);
+  }
+
+  protected changeEmail(): void {
+    this.password.set('');
+    this.problem.set(null);
+    this.step.set('email');
+    this.focusLater(() => this.emailInput());
+  }
+
+  private focusLater(element: () => ElementRef<HTMLElement> | undefined): void {
+    queueMicrotask(() => setTimeout(() => element()?.nativeElement.focus()));
+  }
+
   protected async submit(event: Event, requestId: string): Promise<void> {
     event.preventDefault();
     if (this.busy()) {
@@ -159,6 +237,13 @@ export class LoginPage {
     const missing = this.missingField();
     if (missing) {
       this.show(missing);
+      return;
+    }
+
+    if (this.step() === 'email') {
+      this.problem.set(null);
+      this.step.set('password');
+      this.focusLater(() => this.passwordInput());
       return;
     }
 
@@ -194,7 +279,7 @@ export class LoginPage {
     if (this.email().trim() === '') {
       return { message: 'Enter your email address.', field: 'email' };
     }
-    if (this.password() === '') {
+    if (this.step() === 'password' && this.password() === '') {
       return { message: 'Enter your password.', field: 'password' };
     }
     return null;
@@ -203,7 +288,7 @@ export class LoginPage {
   /** Shows the problem and moves focus to it, so a screen reader reads it first (U12). */
   private show(problem: Problem): void {
     this.problem.set(problem);
-    queueMicrotask(() => setTimeout(() => this.problemBox()?.nativeElement.focus()));
+    this.focusLater(() => this.problemBox());
   }
 }
 
@@ -218,6 +303,8 @@ export function messageFor(error: unknown): string {
   switch (e.status) {
     case 401:
       return 'The email or the password is not correct.';
+    case 409:
+      return 'This browser already has five signed-in accounts. Sign out of one, then try again.';
     case 429:
       return e.retryAfterSeconds !== null
         ? `Too many attempts from this network. Try again in ${e.retryAfterSeconds} seconds.`

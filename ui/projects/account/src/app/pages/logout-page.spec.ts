@@ -12,7 +12,10 @@ async function render(
   TestBed.configureTestingModule({
     providers: [
       routeWith(query),
-      { provide: SessionApi, useValue: api },
+      {
+        provide: SessionApi,
+        useValue: { accounts: vi.fn().mockResolvedValue({ accounts: [] }), ...api },
+      },
       { provide: BrowserNavigation, useValue: navigation },
     ],
   });
@@ -37,6 +40,12 @@ describe('LogoutPage', () => {
     expect(logout).not.toHaveBeenCalled();
   });
 
+  it('names an app as the asker only when an app asked', async () => {
+    const { root } = await render({ logout: vi.fn() }, {});
+
+    expect(text(root)).not.toContain('An app asked');
+  });
+
   it('sends back only the sealed value, then goes where Heimdall says', async () => {
     const logout = vi
       .fn()
@@ -46,7 +55,7 @@ describe('LogoutPage', () => {
     signOutButton(root).click();
     await fixture.whenStable();
 
-    expect(logout).toHaveBeenCalledWith('CfDJ8sealed_value-1');
+    expect(logout).toHaveBeenCalledWith('CfDJ8sealed_value-1', null);
     expect(navigation.assign).toHaveBeenCalledWith('https://app.example.com/bye?state=s1');
   });
 
@@ -60,7 +69,7 @@ describe('LogoutPage', () => {
     signOutButton(root).click();
     await fixture.whenStable();
 
-    expect(logout).toHaveBeenCalledWith(null);
+    expect(logout).toHaveBeenCalledWith(null, null);
     expect(navigation.assign).toHaveBeenCalledWith('/account/signed-out?logout=done');
   });
 
@@ -97,5 +106,45 @@ describe('LogoutPage', () => {
     await fixture.whenStable();
 
     expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  const two = () =>
+    vi.fn().mockResolvedValue({
+      accounts: [
+        { sid: 'sid-a', email: 'alice@acme.localhost', state: 'signed_in' },
+        { sid: 'sid-b', email: 'bob@acme.localhost', state: 'signed_in' },
+        { sid: 'sid-c', email: 'gone@acme.localhost', state: 'signed_out' },
+      ],
+    });
+
+  it('lets the user end one of several accounts', async () => {
+    const logout = vi.fn().mockResolvedValue({ redirect_to: '/account/signed-out?logout=done' });
+    const { fixture, root } = await render({ logout, accounts: two() });
+    expect(text(root)).not.toContain('gone@acme.localhost');
+
+    root.querySelector<HTMLButtonElement>('[aria-label="Sign out bob@acme.localhost"]')!.click();
+    await fixture.whenStable();
+
+    expect(logout).toHaveBeenCalledWith('CfDJ8sealed_value-1', 'sid-b');
+  });
+
+  it('lets the user end every account', async () => {
+    const logout = vi.fn().mockResolvedValue({ redirect_to: '/account/signed-out?logout=done' });
+    const { fixture, root } = await render({ logout, accounts: two() });
+
+    Array.from(root.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Sign out of all')!
+      .click();
+    await fixture.whenStable();
+
+    expect(logout).toHaveBeenCalledWith('CfDJ8sealed_value-1', null);
+  });
+
+  it('offers no sign-out button until it knows the accounts', async () => {
+    const accounts = vi.fn().mockRejectedValue(new SessionApiError(0, null, null));
+    const { root } = await render({ logout: vi.fn(), accounts });
+
+    expect(signOutButton(root)).toBeUndefined();
+    expect(text(root)).toContain('Try again');
   });
 });

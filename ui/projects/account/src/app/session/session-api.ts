@@ -13,6 +13,23 @@ export interface ConsentPrompt {
   readonly redirect_host: string;
 }
 
+/** One account of this browser. */
+export interface Account {
+  readonly sid: string;
+  readonly email: string;
+  readonly state: 'signed_in' | 'signed_out';
+}
+
+/** The accounts of this browser, and what the stored request names (D55). */
+export interface Accounts {
+  readonly accounts: readonly Account[];
+  readonly can_add: boolean;
+  readonly client_name?: string | null;
+  readonly login_hint?: string | null;
+  /** The listed account that must enter its password again. */
+  readonly sign_in_sid?: string | null;
+}
+
 /** A failed call: the HTTP status, the `error` code of the body, and `Retry-After` in seconds. */
 export class SessionApiError extends Error {
   constructor(
@@ -54,6 +71,24 @@ export class SessionApi {
     return this.call(this.http.post<void>(`${SESSION_API}/login`, { email, password }));
   }
 
+  accounts(requestId?: string): Promise<Accounts> {
+    return this.call(
+      this.http.get<Accounts>(`${SESSION_API}/accounts`, {
+        params: requestId ? { request_id: requestId } : {},
+      }),
+    );
+  }
+
+  /** Records the account that the user chose for a stored request (D52). */
+  select(requestId: string, sid: string): Promise<void> {
+    return this.call(this.http.post<void>(`${SESSION_API}/select`, { request_id: requestId, sid }));
+  }
+
+  /** Removes one signed-out account from this browser. */
+  forget(sid: string): Promise<void> {
+    return this.call(this.http.post<void>(`${SESSION_API}/forget`, { sid }));
+  }
+
   consentPrompt(requestId: string): Promise<ConsentPrompt> {
     return this.call(
       this.http.get<ConsentPrompt>(`${SESSION_API}/consent`, { params: { request_id: requestId } }),
@@ -61,13 +96,17 @@ export class SessionApi {
   }
 
   /**
-   * Ends the Heimdall session after the user confirms (D31). The page sends back only the sealed
+   * Ends one account, or every account for a null `sid`, after the user confirms (D31). The page sends back only the sealed
    * value that Heimdall gave it (U17). The answer names where the browser goes next.
    */
-  logout(logoutRequest: string | null): Promise<{ readonly redirect_to: string }> {
+  logout(
+    logoutRequest: string | null,
+    sid: string | null,
+  ): Promise<{ readonly redirect_to: string }> {
     return this.call(
       this.http.post<{ readonly redirect_to: string }>(`${SESSION_API}/logout`, {
         logout_request: logoutRequest,
+        sid,
       }),
     );
   }

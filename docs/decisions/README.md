@@ -30,3 +30,4 @@ A decision record keeps the history. Each record is one change to a decision: wh
 | [DR-013](013-several-sessions-in-one-browser.md) | 2026-11-12 | One browser holds several sessions (#41) |
 | [DR-014](014-sign-out-of-one-account.md) | 2026-11-12 | A sign-out ends one account and keeps the cookie (#41) |
 | [DR-015](015-account-features-first-in-phase-3.md) | 2026-11-14 | Phase 3 starts with account features, for one shared tenant |
+| [DR-016](016-sign-in-in-two-steps.md) | 2026-12-14 | The sign-in page has two steps (#41) |

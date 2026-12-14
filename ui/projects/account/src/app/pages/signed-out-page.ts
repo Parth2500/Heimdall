@@ -24,8 +24,8 @@ import { PageFrame } from './page-frame';
 
       @if (signedOut) {
         <p class="hd-lead">
-          The next sign-in asks for your password. You can close this tab, or go back to an app and
-          sign in again.
+          To use that account again, enter its password. You can close this tab, or go back to an
+          app and sign in again.
         </p>
       } @else {
         <acct-no-sign-in-text />

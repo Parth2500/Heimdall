@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { CardState, HdIcon } from 'ui-kit';
-import { SessionApi } from '../session/session-api';
+import { Account, SessionApi } from '../session/session-api';
 import { BrowserNavigation, isSafeDestination, logoutRequestOrNull } from '../session/flow';
 import { PageFrame } from './page-frame';
 
@@ -17,7 +17,9 @@ import { PageFrame } from './page-frame';
     <acct-page [state]="cardState()">
       <div hdStatement>
         <h1 class="hd-title">Sign out of Heimdall?</h1>
-        <p class="hd-subtitle">An app asked to end your Heimdall session.</p>
+        @if (logoutRequest) {
+          <p class="hd-subtitle">An app asked to end your Heimdall session.</p>
+        }
       </div>
 
       <p class="hd-lead">
@@ -33,16 +35,45 @@ import { PageFrame } from './page-frame';
         </div>
       }
 
-      <div class="hd-actions">
-        <button
-          class="hd-button hd-button--block"
-          type="button"
-          [attr.aria-disabled]="busy()"
-          (click)="signOut()"
-        >
-          Sign out
-        </button>
-      </div>
+      @if (live(); as accounts) {
+        @if (accounts.length > 1) {
+          <ul class="hd-rows">
+            @for (account of accounts; track account.sid) {
+              <li class="hd-row">
+                <span class="hd-row__text">{{ account.email }}</span>
+                <button
+                  class="hd-link"
+                  type="button"
+                  [attr.aria-label]="'Sign out ' + account.email"
+                  [attr.aria-disabled]="busy()"
+                  (click)="signOut(account.sid)"
+                >
+                  Sign out
+                </button>
+              </li>
+            }
+          </ul>
+        }
+        <div class="hd-actions">
+          <button
+            class="hd-button hd-button--block"
+            type="button"
+            [attr.aria-disabled]="busy()"
+            (click)="signOut(null)"
+          >
+            {{ accounts.length > 1 ? 'Sign out of all' : 'Sign out' }}
+          </button>
+        </div>
+      } @else if (unknown()) {
+        <div class="hd-problem" role="alert">
+          <hd-icon class="hd-problem__icon" name="alert" />
+          <p class="hd-problem__title">There is a problem</p>
+          <p>Heimdall could not read your accounts.</p>
+        </div>
+        <button class="hd-button hd-button--block" type="button" (click)="load()">Try again</button>
+      } @else {
+        <p class="hd-muted" role="status">Loading.</p>
+      }
       <p class="hd-small hd-muted">To stay signed in, close this tab.</p>
     </acct-page>
   `,
@@ -52,26 +83,43 @@ export class LogoutPage {
   private readonly navigation = inject(BrowserNavigation);
 
   /** Sent back unchanged. The page never reads a return address from its URL (U4). */
-  private readonly logoutRequest = logoutRequestOrNull(
+  protected readonly logoutRequest = logoutRequestOrNull(
     inject(ActivatedRoute).snapshot.queryParamMap.get('logout_request'),
   );
 
   protected readonly busy = signal(false);
   protected readonly problem = signal(false);
   private readonly done = signal(false);
+  /** The signed-in accounts, or null until Heimdall answers. */
+  protected readonly live = signal<readonly Account[] | null>(null);
+  protected readonly unknown = signal(false);
+
+  constructor() {
+    void this.load();
+  }
+
+  protected async load(): Promise<void> {
+    this.unknown.set(false);
+    try {
+      const list = await this.api.accounts();
+      this.live.set(list.accounts.filter((a) => a.state === 'signed_in'));
+    } catch {
+      this.unknown.set(true);
+    }
+  }
 
   protected readonly cardState = computed<CardState>(() =>
     this.done() ? 'crossing' : this.busy() ? 'busy' : 'idle',
   );
 
-  protected async signOut(): Promise<void> {
+  protected async signOut(sid: string | null): Promise<void> {
     if (this.busy()) {
       return;
     }
     this.busy.set(true);
     this.problem.set(false);
     try {
-      const result = await this.api.logout(this.logoutRequest);
+      const result = await this.api.logout(this.logoutRequest, sid);
       this.done.set(true);
       this.navigation.assign(
         isSafeDestination(result?.redirect_to) ? result.redirect_to : '/account/signed-out',

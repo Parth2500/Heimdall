@@ -11,6 +11,7 @@ using Heimdall.Domain.Clients;
 using Heimdall.Domain.Common;
 using Heimdall.Domain.Tenants;
 using Heimdall.Domain.Tokens;
+using Heimdall.Domain.Users;
 
 namespace Heimdall.Application.Authorization;
 
@@ -341,6 +342,16 @@ public sealed class AuthorizationService
         var named = listed.LastOrDefault(l => request.SelectedSid is { } sid
             ? string.Equals(l.Session.Sid, sid, StringComparison.Ordinal)
             : l.User.Id == request.HintUserId);
+
+        // prompt=login and max_age ask for the password again without a selection. When one signed-in account fits the
+        // request, the sign-in page confirms that account. The name only fills the form: resume checks the sign-in.
+        if (named is null && request.SelectedSid is null && request.HintUserId is null && (request.ForceLogin || request.MaxAge is not null))
+        {
+            var email = request.LoginHint is { } hint ? User.NormalizeEmail(hint) : null;
+            var fitting = listed.Where(l => l.Live && (email is null || l.User.EmailNormalized == email)).ToList();
+            named = fitting.Count == 1 ? fitting[0] : null;
+        }
+
         return new AccountList(accounts, client?.Name, request.LoginHint, named?.Session.Sid);
     }
 

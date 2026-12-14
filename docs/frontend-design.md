@@ -136,7 +136,8 @@ Status: **Approved** by the owner on 2026-10-19.
 
 | State | Shown to the user |
 |---|---|
-| Form | Email, password, "Sign in" button. The password field allows paste and password managers. |
+| Form | The email step, then the password step (U18). The password field allows paste and password managers. |
+| Session list full (409 `session_limit`) | "This browser already has five signed-in accounts. Sign out of one, then try again." |
 | Wrong credentials (401 `invalid_credentials`) | "The email or the password is not correct." The same text for an unknown account and a throttled account. |
 | Too many attempts (429) | "Too many attempts from this network. Try again in {n} seconds." The value comes from `Retry-After`. It is about the network, not the account, so it reveals nothing about accounts. |
 | Server busy (503) | "Heimdall is busy. Try again in a few seconds." |
@@ -311,7 +312,7 @@ Status: **Approved** by the owner on 2026-10-25. It replaces U15. The owner chos
 These items are not part of the first build. They are listed so that no page claims them:
 
 - RP-initiated logout (OpenID Connect `end_session_endpoint`, issue #40). Built on 2026-10-26, see U17.
-- An account picker for `prompt=select_account` (issue #41). It needs a session model with several accounts first.
+- An account picker for `prompt=select_account` (issue #41). Built on 2026-12-14, see U18.
 - A tenant display name. The pages show the host only, because no API returns a display name yet.
 - Registration, email verification, and password reset (threat model, out of scope). The login page has no "Forgot password" link until they exist. A link to a missing feature would break principle N8.
 
@@ -329,8 +330,26 @@ Status: **Proposed** on 2026-10-26, built with issue #40. Claude asks the owner 
 |---|---|
 | `/account/logout` | "Sign out of Heimdall?" and a "Sign out" button. The note "To stay signed in, close this tab." Nothing ends until the click. |
 | `/account/logout`, failed call | "Heimdall did not sign you out. Check your connection, then try again." |
-| `/account/signed-out?logout=done` | "You are signed out". The next sign-in asks for the password. |
+| `/account/signed-out?logout=done` | "You are signed out". To use that account again, the user enters its password. |
 | `/account/signed-out` with no marker | The signed-out text of U4, as before. |
+
+### U18. Account picker, two-step sign-in, and sign-out choice
+
+Status: **Approved** by the owner on 2026-12-14, built with issue #41 from the approved [account picker design note](account-picker-design.md). It changes U4 ([DR-016](decisions/016-sign-in-in-two-steps.md)).
+
+**Decision.**
+
+| Page | Shown to the user |
+|---|---|
+| `/account/select-account` | Each account with "Signed in" or "Signed out". A signed-in account continues the request. A signed-out account opens its password step, and has "Forget". "Use another account" shows while fewer than five accounts are signed in. |
+| `/account/login`, email step | The email field and "Continue". The step calls no endpoint, so it cannot show whether an account exists. `login_hint` fills the field. |
+| `/account/login`, password step | "Enter your password", with "Change email" or "Switch account". |
+| `/account/login`, again | "Confirm it is you" with a fixed email, when the request asks a signed-in account for its password again. |
+| `/account/logout`, several accounts | One "Sign out" for each account, and "Sign out of all". |
+
+The picker passes an email to the login page in the navigation state, not in the URL (U4). `sign_in_sid` also names an account for `prompt=login` and `max_age`, when exactly one signed-in account fits the request.
+
+**Not built from the mockups.** The API gives no display name, no redirect host, and no sign-in time, so the pages show none. "Forgot password?" waits for password reset (N8). The confirm page does not mark the account of the `id_token_hint` first: the sealed value of U17 does not give it to the page.
 
 ## 4. Flows
 
@@ -425,7 +444,7 @@ These rows go into `docs/threat-model.md` when the owner approves this design:
 
 ## 9. Open questions for the owner
 
-1. Approve U14, or change it. U1 to U12 and U16 are approved. U15 replaced U13 on 2026-10-23. U16 replaced U15 on 2026-10-25.
+1. Approve U14, or change it. U1 to U12, U16, and U18 are approved. U15 replaced U13 on 2026-10-23. U16 replaced U15 on 2026-10-25.
 2. Decided on 2026-10-19: the demo SPA uses `angular-auth-oidc-client` (U9).
 3. Build a BFF demo later (U10, alternative)?
 4. Decided on 2026-10-19: the account pages and the demo SPA are built in parallel. The demo SPA cannot finish a sign-in until S1 to S4 exist.
