@@ -83,7 +83,7 @@ public class RegistrationDomainTests
     [Fact]
     public void An_address_has_at_most_254_characters_and_a_local_part_at_most_64()
     {
-        string Domain(int labels) => string.Join('.', Enumerable.Repeat(new string('b', 60), labels));
+        static string Domain(int labels) => string.Join('.', Enumerable.Repeat(new string('b', 60), labels));
 
         Assert.True(User.IsValidEmail("a@" + Domain(4)));
         Assert.False(User.IsValidEmail("a@" + Domain(5)));
