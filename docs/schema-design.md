@@ -252,10 +252,12 @@ The outbox of emails (D60). A request that needs an email inserts one row in its
 | Column | Type | Note |
 |---|---|---|
 | `id` | uuid PK | |
-| `tenant_id`, `user_id`, `client_pk` | uuid | **Unique together.** |
-| `scope` | text | |
-| `granted_at` | timestamptz | |
+| `tenant_id`, `user_id`, `client_pk` | uuid | **Unique together** (D68). The `/authorize` lookup uses this index. Foreign keys to `tenants`, `users`, and `clients`. Row-level security applies. |
+| `scopes` | text[] | Check: at least one scope. The scopes that the user allowed. |
+| `granted_at` | timestamptz | The last approval. |
 | `revoked_at` | timestamptz, null | A revoked consent is kept as evidence (repudiation). |
+
+The migration `AddConsents` copies one consent for each user and client with an active family of a client that has `require_consent` (D72). The scopes are the union of the scopes of those families, and `granted_at` is the oldest family start. A second run changes nothing.
 
 ### `signing_keys`
 D19: each tenant has its own keys.

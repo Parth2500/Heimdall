@@ -1,5 +1,6 @@
 using Heimdall.Domain.Audit;
 using Heimdall.Domain.Clients;
+using Heimdall.Domain.Consents;
 using Heimdall.Domain.Keys;
 using Heimdall.Domain.Sessions;
 using Heimdall.Domain.Tenants;
@@ -53,6 +54,8 @@ public sealed class HeimdallDbContext : DbContext
 
     public DbSet<EmailChallenge> EmailChallenges => Set<EmailChallenge>();
 
+    public DbSet<Consent> Consents => Set<Consent>();
+
     // EF Core reads this property for each query, so the filter uses the tenant of this context instance.
     private Guid? CurrentTenantId => _scope.TenantId;
 
@@ -77,5 +80,6 @@ public sealed class HeimdallDbContext : DbContext
         modelBuilder.Entity<BackchannelLogoutRecord>().HasQueryFilter(r => r.TenantId == CurrentTenantId);
         modelBuilder.Entity<EmailOutboxRecord>().HasQueryFilter(r => r.TenantId == CurrentTenantId);
         modelBuilder.Entity<EmailChallenge>().HasQueryFilter(c => c.TenantId == CurrentTenantId);
+        modelBuilder.Entity<Consent>().HasQueryFilter(c => c.TenantId == CurrentTenantId);
     }
 }
