@@ -1,8 +1,8 @@
 # Persisted Consent: Design Note (#27)
 
-Status: **Proposed** (2026-12-16). Waiting for the owner. The decisions are C1 to C10 in section 4. After approval, they become D68 to D77 in the [threat model](threat-model.md) and DR-018.
+Status: **Approved** (2026-12-16). The owner approved the note and all eight recommendations in section 8 (DR-018). C1 to C10 are D68 to D77 in the [threat model](threat-model.md). Build steps are in section 10.
 
-This note changes recorded text in two places: the refresh and `/userinfo` rows of the threat model say that Heimdall checks "that consent exists" on each call (section 4, C4). It builds on the Domain entity `Consent`, which exists since Phase 1 and has no table yet.
+This note changes recorded text in two places (done with DR-018): the refresh and `/userinfo` rows of the threat model say that Heimdall checks "that consent exists" on each call (section 4, C4). It builds on the Domain entity `Consent`, which exists since Phase 1 and has no table yet.
 
 ## 1. Goal
 

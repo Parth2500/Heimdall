@@ -16,6 +16,8 @@ Each term has one meaning in this document. Do not use a synonym.
 | Code | Six random digits that Heimdall sends by email (D57). |
 | Challenge cookie | A `__Host-` cookie with a random secret. It binds an email challenge to the browser that started it (D58). |
 | Outbox | A table of emails that wait for delivery (D60). |
+| Consent | The scopes that one user allowed for one client. One row for each tenant, user, and client. It stays after a revocation, with `revoked_at` set (D68). |
+| Covered | A request is covered when the consent is active and has every requested scope (D69). |
 | Client | An application that asks Heimdall for tokens. A client belongs to exactly one tenant. |
 | Public client | A client that cannot keep a secret (single-page app, mobile app). |
 | Confidential client | A client that can keep a secret (server application). |
@@ -170,7 +172,7 @@ Additional decisions for the account choice (#41). The design note is `docs/acco
 |---|---|---|
 | Spoofing | A rogue client registers a redirect URI that looks like a real one. | Heimdall compares redirect URIs by exact match. It allows no wildcards. An admin must approve each client registration. |
 | Tampering | An attacker changes the `code_challenge` on the network. | TLS (D1). PKCE also stops a man-in-the-middle from using a stolen code. |
-| Repudiation | A user says they did not grant consent. | Heimdall writes `consent.granted` or `consent.denied` for each decision, with the user, client, scope, IP, and correlation ID. Persisted consent records come in Phase 3. |
+| Repudiation | A user says they did not grant consent. | Heimdall writes `consent.granted` or `consent.denied` for each decision, with the user, client, scope, IP, and correlation ID. Persisted consent records are in D68 to D77 (approved, DR-018). |
 | Information disclosure | A code leaks through browser history, the referrer header, or logs. | A code is single-use and expires after 5 minutes. Heimdall never writes a full code to a log (D7). |
 | Denial of service | A flood of `/authorize` requests uses all database resources. | Rate limit for each IP and each `client_id`. |
 | Elevation of privilege | A client requests more scope than it is allowed. | Heimdall checks the requested scope on the server against the `AllowedScopes` of the client. It refuses extra scope. It does not reduce it. |
@@ -237,7 +239,7 @@ Boundary: B2. A refresh token is opaque and single-use. It belongs to a family. 
 | Denial of service | A real client retries after it loses a response and triggers reuse detection. | Decision: no grace window. A grace window reopens the race that reuse detection closes. A client must save the new token before it uses it. The integration guide states this. |
 | Denial of service | Expired tokens and families fill the database. | A scheduled job deletes expired families. Indexes exist on `TokenFamilyId` and `TokenHash`. |
 | Elevation of privilege | A client rotates forever and keeps a session without end. | The family has an absolute lifetime (for example, 30 days) and an idle timeout. Rotation does not extend either one. A user or admin revocation ends the whole family. |
-| Elevation of privilege | A refresh succeeds after the user account is disabled or consent is removed. | On each refresh, Heimdall checks that the user is active and consent exists. If not, it returns `invalid_grant` and revokes the family. The consent check comes with persisted consent (Phase 3). Until then, consent is a decision for one stored request. No stored consent exists that a user could remove. |
+| Elevation of privilege | A refresh succeeds after the user account is disabled or consent is removed. | On each refresh, Heimdall checks that the user is active. If not, it returns `invalid_grant` and revokes the family. A consent revocation revokes the families of the user and client in one transaction (D71), so no separate consent check runs on a refresh. |
 
 ## `/.well-known/jwks.json`
 
@@ -284,6 +286,16 @@ Context, as of 2026-12-05:
 | D65 | A reset ends every session of the user, revokes every token family, and queues the back-channel logouts, in one transaction. There is no checkbox to keep them. (R9) | A person resets a password when someone else may have it. This removes the checkbox of the `Reset-Password` mockup. |
 | D66 | Heimdall sends a security email after each password change. (R10) | The owner of the account learns of a takeover. |
 | D67 | The password step refuses a breached password (D14). Heimdall uses the Have I Been Pwned range API with `Add-Padding`, and sends 5 characters of a SHA-1 hash. If the API does not answer, the password step fails and asks the user to try again. Sign-in does not call the API. Email goes by SMTP with MailKit. In Development, Heimdall writes each email to a file. (R11, questions 1 and 2) | The range API sends no password. A local list is small or large, and both get old. |
+| D68 | An approval on the consent page writes the consent in the same save as the decision. It adds the scopes to an active consent, or starts a new consent after a revocation. A denial writes no consent. (C1) | The user approved at that moment. A denial is for one request, so it must not block later requests. |
+| D69 | `/authorize` and the resume step show no consent page for a covered request. `prompt=consent` always shows the page. A request with more scopes than the consent shows the page with the new scopes first, and a denial keeps the old consent. With `prompt=none`, a covered request gets a code and any other request gets `consent_required`. (C2) | A client cannot widen its access without the user. |
+| D70 | A consent never expires. It ends when the user, or later an administrator (#32), revokes it. (C3) | An expiry adds a page for no gain: the tokens have their own lifetimes. |
+| D71 | A revocation is one transaction: it sets `revoked_at`, revokes every unrevoked token family of the user and client with the reason `consent_removed`, and deletes every unredeemed authorization code of the user and client. It does not end the Heimdall session and does not touch other clients. Heimdall does not check consent on each refresh or `/userinfo` call. (C4) | The families end in the same transaction, and an access token dies with its family at once (D44). The deleted codes close the race of a code that was issued before the revocation. A check on each call would add a read on a hot path. |
+| D72 | The migration copies one consent for each active family of a client with `require_consent`. (C5) | An app that the user approved before this change must be visible and removable. |
+| D73 | Only the signed-in user changes a consent, through the session API. The API takes a `sid` of the browser's own session list and a `client_id`, never a user ID. (C6) | Consent belongs to the user. The `sid` rule is the rule of `forget` and `logout`. |
+| D74 | The page `/account/apps` shows the apps of each signed-in account of the browser. "Remove access" works at once, with no confirm step. (C7) | The action is easy to undo, because the app only asks again. |
+| D75 | Each approval and each revocation goes to the audit log: `consent.granted` and `consent.revoked`, with the client, the scopes, and the number of families revoked. (C8) | A user may say they did not allow or did not remove the access. |
+| D76 | Two approvals at the same time for one user and client end with one row. The second save reads the row, adds its scopes, and saves again. (C9) | A lost update only means that the user sees the page once more. |
+| D77 | Consent applies to a client with `require_consent`, or to a request with `prompt=consent`. A client with no `require_consent` never writes a row. (C10) | The client of an operator needs no approval of each user. |
 
 | STRIDE | Threat | Mitigation |
 |---|---|---|
@@ -405,7 +417,7 @@ Boundary: B2 and B5. The endpoint needs an access token, as a bearer token or as
 | Information disclosure | A browser or proxy caches the response. | `Cache-Control: no-store`. CORS allows only client origins of the tenant (D23). It never uses `*`. Each response has `Vary: Origin`. |
 | Information disclosure | An error response shows details. | Heimdall returns a generic `invalid_token` error with no reason (D5). |
 | Denial of service | A flood of calls causes one database read for each call. | Rate limit for each subject and each IP. Heimdall loads claims by primary key. A short-lived cache of user claims is optional. |
-| Elevation of privilege | A disabled or deleted user, or removed consent, still gets data until the token expires. | Heimdall loads the user on each call. It rejects an inactive user. This check is stricter than a JWT check alone. The consent check comes with persisted consent (Phase 3). |
+| Elevation of privilege | A disabled or deleted user, or removed consent, still gets data until the token expires. | Heimdall loads the user on each call. It rejects an inactive user. This check is stricter than a JWT check alone. A removed consent revokes the families at once (D71), and D44 makes the token invalid. |
 | Elevation of privilege | An attacker uses an access token after a code reuse, a sign-out, or `/revoke` ended its family. | Heimdall reads the family with the user on each call. A revoked or missing family makes the token invalid at once (D44). |
 | Elevation of privilege | A token with only the `openid` scope reads profile claims. | Heimdall maps scopes to claims on the server. |
 
