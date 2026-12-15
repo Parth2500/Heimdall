@@ -13,5 +13,10 @@ internal sealed class InMemoryConsentStore : IConsentStore
 
     public void Add(Consent consent) => Consents.Add(consent);
 
+    public ConsentRevocation NextRevocation { get; set; } = ConsentRevocation.None;
+
+    public Task<ConsentRevocation> RevokeAsync(Guid tenantId, Guid userId, Guid clientPk, DateTimeOffset now, CancellationToken cancellationToken) =>
+        Task.FromResult(NextRevocation);
+
     public Task SaveChangesAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

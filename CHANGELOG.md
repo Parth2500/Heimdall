@@ -9,6 +9,7 @@ This file lists the changes that matter to a client developer or an operator. Th
 #### 2026-12-16
 
 - Added: persisted consent (#27, D68 to D77, DR-018), steps 1 and 2. An approval on the consent page is stored for the user and the client. A later request that the consent covers gets a code with no page. A request with more scopes shows the page. `prompt=consent` always shows it. `prompt=none` with a request that is not covered returns `consent_required`.
+- Added: consent removal (step 3, D71, D75). One transaction revokes the consent, every unrevoked token family of the user and client (reason `consent_removed`), and every unredeemed authorization code of the user and client. The refresh token and the access token of that client stop working. The Heimdall session and other clients stay. The audit log gets `consent.revoked`. No endpoint calls it yet (step 4).
 - Added: `GET /session/v1/consent` returns `already_allowed`, and `scopes` now lists only the scopes that need a decision.
 - Added: the migration `AddConsents` creates the `consents` table and copies one consent for each user and client with an active family of a client that requires consent (D72).
 

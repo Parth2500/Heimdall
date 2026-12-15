@@ -359,6 +359,19 @@ WHERE  tenant_id = @tenant AND id_hash = @old_hash AND revoked_at IS NULL;
 ```
 One row means success. The old session ID stops working at once, and the `sid` stays. Zero rows means that a sign-out ended the session first. Then the sign-in starts a new session with a new `sid`.
 
+**Remove a consent** (D71, `EfConsentStore.RevokeAsync`). Three statements in one transaction:
+
+```sql
+UPDATE consents SET revoked_at = :now
+WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND revoked_at IS NULL;   -- 0 rows: stop, change nothing
+UPDATE token_families SET revoked_at = :now, revoked_reason = 'consent_removed'
+WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND revoked_at IS NULL;
+DELETE FROM authorization_codes
+WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND family_id IS NULL;
+```
+
+The first statement is the lock. A second removal at the same time waits on the row, then matches no row and stops. A family that a reuse or a sign-out revoked keeps its reason. The delete removes only unredeemed codes, because a family points to a redeemed code. The session of the browser and the families of other clients do not change.
+
 **End a session** (`/oauth/v1/logout`, `/session/v1/logout`, D33). Three statements in one transaction:
 ```sql
 UPDATE sessions SET revoked_at = @now
