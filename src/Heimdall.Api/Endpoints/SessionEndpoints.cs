@@ -386,7 +386,7 @@ internal static partial class SessionEndpoints
         }
 
         var prompt = result.Value;
-        return Results.Json(new ConsentPromptBody(prompt.ClientId, prompt.ClientName, prompt.Scopes, prompt.RedirectHost), Json);
+        return Results.Json(new ConsentPromptBody(prompt.ClientId, prompt.ClientName, prompt.Scopes, prompt.RedirectHost, prompt.AlreadyAllowed), Json);
     }
 
     /// <summary>
@@ -519,7 +519,8 @@ internal static partial class SessionEndpoints
         [property: JsonPropertyName("client_id")] string ClientId,
         [property: JsonPropertyName("client_name")] string ClientName,
         [property: JsonPropertyName("scopes")] IReadOnlyList<string> Scopes,
-        [property: JsonPropertyName("redirect_host")] string RedirectHost);
+        [property: JsonPropertyName("redirect_host")] string RedirectHost,
+        [property: JsonPropertyName("already_allowed")] IReadOnlyList<string> AlreadyAllowed);
 
     private sealed record LogoutBody(
         [property: JsonPropertyName("logout_request")] string? LogoutRequest,

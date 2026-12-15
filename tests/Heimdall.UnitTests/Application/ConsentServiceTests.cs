@@ -24,6 +24,7 @@ public class ConsentServiceTests
     private readonly FakeTimeProvider _time = new(Now);
     private readonly InMemoryClientStore _clients = new();
     private readonly InMemoryAuthorizationStore _store = new();
+    private readonly InMemoryConsentStore _consents = new();
     private readonly InMemoryUserStore _users;
     private readonly InMemorySessionStore _sessions;
     private readonly RecordingAuditLog _audit = new();
@@ -40,7 +41,7 @@ public class ConsentServiceTests
         var authenticator = new UserAuthenticator(
             _users, new FakePasswordHasher(), new InMemoryLoginThrottleStore(), new LoginThrottleOptions(), _audit, _time);
         var sessions = new SessionService(authenticator, _sessions, _audit, _time);
-        _service = new ConsentService(_clients, _store, sessions, _audit, _time);
+        _service = new ConsentService(_clients, _store, _consents, sessions, _audit, _time);
         _app = AddClient("huginn", requireConsent: true);
         _user = User.Create(Guid.CreateVersion7(), _tenant.Id, "alice@example.com", "hash", Now.AddDays(-1));
         _users.Add(_user);
@@ -61,10 +62,10 @@ public class ConsentServiceTests
     }
 
     private AuthorizationRequest StoreRequest(
-        Client client, bool forceLogin = false, TimeSpan? maxAge = null, bool forceConsent = false, TokenHash? requestUriHash = null)
+        Client client, bool forceLogin = false, TimeSpan? maxAge = null, bool forceConsent = false, TokenHash? requestUriHash = null, string scope = "openid email")
     {
         var request = AuthorizationRequest.Create(
-            Guid.CreateVersion7(), _tenant.Id, client.Id, "https://chat.example.com/callback", "openid email", "state", null,
+            Guid.CreateVersion7(), _tenant.Id, client.Id, "https://chat.example.com/callback", scope, "state", null,
             Challenge, forceLogin, maxAge, Now, requestUriHash: requestUriHash, forceConsent: forceConsent);
         _store.Requests.Add(request);
         return request;
@@ -130,12 +131,70 @@ public class ConsentServiceTests
     }
 
     [Fact]
-    public async Task Decision_that_loses_a_race_is_request_already_used()
+    public async Task Decision_that_loses_a_save_is_tried_again_once_and_ends_with_one_consent()
     {
         _store.LoseNextSave = true;
 
-        AssertError(await Decide(approve: true), OAuthError.InvalidRequestCode, "request already used");
+        Assert.True((await Decide(approve: true)).Value);
+        Assert.Single(_consents.Consents);
+    }
+
+    [Fact]
+    public async Task Decision_for_a_request_that_is_gone_is_request_already_used()
+    {
+        _store.Requests.Remove(_request);
+
+        AssertError(await Decide(approve: true), OAuthError.InvalidRequestCode, "request unknown or used");
+        Assert.Empty(_consents.Consents);
         Assert.Empty(_audit.Events);
+    }
+
+    [Fact]
+    public async Task Approval_stores_a_consent_and_a_denial_does_not()
+    {
+        await Decide(approve: false);
+        Assert.Empty(_consents.Consents);
+
+        await Decide(approve: true);
+
+        var consent = Assert.Single(_consents.Consents);
+        Assert.Equal(_user.Id, consent.UserId);
+        Assert.Equal(_app.Id, consent.ClientPk);
+        Assert.Equal(["email", "openid"], consent.Scopes.Order());
+    }
+
+    [Fact]
+    public async Task A_second_approval_adds_scopes_to_the_same_consent()
+    {
+        await Decide(approve: true);
+        var wider = StoreRequest(_app, scope: "openid profile");
+
+        await Decide(approve: true, requestId: wider.Id.ToString());
+
+        Assert.Equal(["email", "openid", "profile"], Assert.Single(_consents.Consents).Scopes.Order());
+    }
+
+    [Fact]
+    public async Task Prompt_lists_the_new_scopes_first_and_the_covered_ones_apart()
+    {
+        _consents.Consents.Add(Heimdall.Domain.Consents.Consent.Grant(Guid.CreateVersion7(), _tenant.Id, _user.Id, _app.Id, ["openid"], Now));
+
+        var prompt = (await Prompt()).Value;
+
+        Assert.Equal(["email"], prompt.Scopes);
+        Assert.Equal(["openid"], prompt.AlreadyAllowed);
+    }
+
+    [Fact]
+    public async Task Prompt_with_prompt_consent_shows_every_scope_as_new()
+    {
+        _consents.Consents.Add(Heimdall.Domain.Consents.Consent.Grant(Guid.CreateVersion7(), _tenant.Id, _user.Id, _app.Id, ["openid", "email"], Now));
+        var forced = StoreRequest(_app, forceConsent: true);
+
+        var prompt = (await Prompt(forced.Id.ToString())).Value;
+
+        Assert.Equal(["openid", "email"], prompt.Scopes);
+        Assert.Empty(prompt.AlreadyAllowed);
     }
 
     [Theory]

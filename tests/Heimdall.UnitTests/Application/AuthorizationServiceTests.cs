@@ -26,6 +26,7 @@ public class AuthorizationServiceTests
     private readonly FakeTimeProvider _time = new(Now);
     private readonly InMemoryClientStore _clients = new();
     private readonly InMemoryAuthorizationStore _store = new();
+    private readonly InMemoryConsentStore _consents = new();
     private readonly InMemoryUserStore _users;
     private readonly InMemorySessionStore _sessions;
     private readonly RecordingAuditLog _audit = new();
@@ -41,7 +42,7 @@ public class AuthorizationServiceTests
         var authenticator = new UserAuthenticator(
             _users, new FakePasswordHasher(), new InMemoryLoginThrottleStore(), new LoginThrottleOptions(), _audit, _time);
         var sessions = new SessionService(authenticator, _sessions, _audit, _time);
-        _service = new AuthorizationService(_clients, _store, sessions, _hints, _audit, _time);
+        _service = new AuthorizationService(_clients, _store, _consents, sessions, _hints, _audit, _time);
         _spa = AddClient("spa");
         _user = User.Create(Guid.CreateVersion7(), _tenant.Id, "alice@example.com", "hash", Now.AddDays(-1));
         _users.Add(_user);
@@ -893,6 +894,62 @@ public class AuthorizationServiceTests
             "consent_required",
             "client requires consent");
         Assert.Empty(_store.Codes);
+    }
+
+    private void Allow(Client client, params string[] scopes) =>
+        _consents.Consents.Add(Heimdall.Domain.Consents.Consent.Grant(Guid.CreateVersion7(), _tenant.Id, _user.Id, client.Id, scopes, Now));
+
+    [Fact]
+    public async Task Covered_request_gets_a_code_with_no_consent_page()
+    {
+        Allow(AddClient("consent-app", requireConsent: true), "openid", "profile");
+
+        CodeOf(await Authorize(Valid(("client_id", "consent-app")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task Request_with_more_scopes_than_the_consent_shows_the_page()
+    {
+        Allow(AddClient("consent-app", requireConsent: true), "openid");
+
+        Assert.IsType<AuthorizeConsent>(await Authorize(Valid(("client_id", "consent-app")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task Revoked_consent_does_not_cover_a_request()
+    {
+        var client = AddClient("consent-app", requireConsent: true);
+        Allow(client, "openid", "profile");
+        _consents.Consents.Single().Revoke(Now);
+
+        Assert.IsType<AuthorizeConsent>(await Authorize(Valid(("client_id", "consent-app")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task Prompt_consent_asks_again_although_the_consent_covers_the_request()
+    {
+        Allow(AddClient("consent-app", requireConsent: true), "openid", "profile");
+
+        Assert.IsType<AuthorizeConsent>(await Authorize(Valid(("client_id", "consent-app"), ("prompt", "consent")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task Prompt_none_with_a_covered_request_gets_a_code()
+    {
+        Allow(AddClient("consent-app", requireConsent: true), "openid", "profile");
+
+        CodeOf(await Authorize(Valid(("client_id", "consent-app"), ("prompt", "none")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task Prompt_none_with_an_uncovered_request_is_consent_required()
+    {
+        Allow(AddClient("consent-app", requireConsent: true), "openid");
+
+        AssertErrorRedirect(
+            await Authorize(Valid(("client_id", "consent-app"), ("prompt", "none")), SignedIn()),
+            "consent_required",
+            "client requires consent");
     }
 
     [Fact]

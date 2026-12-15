@@ -6,6 +6,12 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-16
+
+- Added: persisted consent (#27, D68 to D77, DR-018), steps 1 and 2. An approval on the consent page is stored for the user and the client. A later request that the consent covers gets a code with no page. A request with more scopes shows the page. `prompt=consent` always shows it. `prompt=none` with a request that is not covered returns `consent_required`.
+- Added: `GET /session/v1/consent` returns `already_allowed`, and `scopes` now lists only the scopes that need a decision.
+- Added: the migration `AddConsents` creates the `consents` table and copies one consent for each user and client with an active family of a client that requires consent (D72).
+
 #### 2026-12-15
 
 - Added: sign-up. `POST /session/v1/signup`, `/challenge/code` and `/challenge/password` send a six-digit code by email, then create the user with a verified address. Every address gets the same answer (D57 to D64, DR-017). Operators: set `Heimdall:Registration:CodeKey`.
