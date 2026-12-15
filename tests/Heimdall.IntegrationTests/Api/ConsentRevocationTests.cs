@@ -143,7 +143,7 @@ public sealed class ConsentRevocationTests
         scope.ServiceProvider.GetRequiredService<TenantScope>().Set(flow.Tenant.Tenant.Id);
         var context = new RequestContext(flow.Tenant.Tenant, flow.Tenant.Issuer, "corr-test", System.Net.IPAddress.Loopback);
         return await scope.ServiceProvider.GetRequiredService<ConsentManagement>()
-            .RevokeAsync(context, flow.UserId, clientPk, clientId, CancellationToken.None);
+            .RevokeForUserAsync(context, flow.UserId, clientPk, clientId, CancellationToken.None);
     }
 
     [DockerFact]
@@ -220,5 +220,81 @@ public sealed class ConsentRevocationTests
         await using var scope = flow.Api.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HeimdallDbContext>();
         Assert.Equal(1, await db.AuditEvents.AsNoTracking().CountAsync(e => e.TenantId == flow.Tenant.Tenant.Id && e.Type == AuditEventTypes.ConsentRevoked));
+    }
+
+    private static async Task<(string Sid, JsonElement Account)> OwnAccountAsync(Flow flow)
+    {
+        using var response = await flow.Browser.SendAsync(HttpMethod.Get, "session/v1/consents");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var account = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("accounts").EnumerateArray().Single().Clone();
+        return (account.GetProperty("sid").GetString()!, account);
+    }
+
+    private static Task<HttpResponseMessage> PostRevokeAsync(Flow flow, object body, bool withXsrf = true) =>
+        flow.Browser.SendAsync(HttpMethod.Post, "session/v1/consents/revoke", JsonContent.Create(body), withXsrf);
+
+    [DockerFact]
+    public async Task The_list_shows_the_allowed_apps_and_the_remove_call_ends_them()
+    {
+        await using var flow = await SetUpAsync();
+        var (_, refresh) = await TokensAsync(flow, "app");
+        var (sid, account) = await OwnAccountAsync(flow);
+        Assert.Equal(Email, account.GetProperty("email").GetString());
+        var app = account.GetProperty("apps").EnumerateArray().Single();
+        Assert.Equal("app", app.GetProperty("client_id").GetString());
+        Assert.Equal("Web app", app.GetProperty("client_name").GetString());
+        Assert.Equal(["offline_access", "openid"], app.GetProperty("scopes").EnumerateArray().Select(e => e.GetString()));
+
+        using (var removed = await PostRevokeAsync(flow, new { sid, client_id = "app" }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        }
+
+        Assert.Empty((await OwnAccountAsync(flow)).Account.GetProperty("apps").EnumerateArray());
+        using var refreshed = await RefreshAsync(flow, "app", refresh);
+        Assert.Equal(HttpStatusCode.BadRequest, refreshed.StatusCode);
+    }
+
+    [DockerFact]
+    public async Task Removal_needs_the_antiforgery_token_a_sid_of_this_browser_and_a_known_client()
+    {
+        await using var flow = await SetUpAsync();
+        await TokensAsync(flow, "app");
+        var (sid, _) = await OwnAccountAsync(flow);
+
+        using (var noToken = await PostRevokeAsync(flow, new { sid, client_id = "app" }, withXsrf: false))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, noToken.StatusCode);
+        }
+
+        using (var foreign = await PostRevokeAsync(flow, new { sid = "AAAAAAAAAAAAAAAAAAAAAA", client_id = "app" }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, foreign.StatusCode);
+        }
+
+        using (var unknown = await PostRevokeAsync(flow, new { sid, client_id = "nope" }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        }
+
+        using (var empty = await PostRevokeAsync(flow, new { }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+        }
+
+        // Nothing above changed the consent.
+        Assert.Single((await OwnAccountAsync(flow)).Account.GetProperty("apps").EnumerateArray());
+    }
+
+    [DockerFact]
+    public async Task Without_a_session_the_list_is_empty_and_removal_is_refused()
+    {
+        await using var flow = await SetUpAsync();
+        using var anonymous = new BrowserSession(flow.Api, flow.Tenant.Host);
+
+        using var list = await anonymous.SendAsync(HttpMethod.Get, "session/v1/consents");
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        Assert.Empty(JsonDocument.Parse(await list.Content.ReadAsStringAsync()).RootElement.GetProperty("accounts").EnumerateArray());
     }
 }

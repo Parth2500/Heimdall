@@ -16,6 +16,9 @@ public interface IConsentStore
     /// <summary>The consent of this user for this client, tracked for change, or null. A revoked consent is returned too.</summary>
     Task<Consent?> FindAsync(Guid tenantId, Guid userId, Guid clientPk, CancellationToken cancellationToken);
 
+    /// <summary>The active consents of these users, newest first. Nothing is tracked. One query.</summary>
+    Task<IReadOnlyList<Consent>> ListActiveAsync(Guid tenantId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken);
+
     void Add(Consent consent);
 
     /// <summary>

@@ -364,13 +364,13 @@ One row means success. The old session ID stops working at once, and the `sid` s
 ```sql
 UPDATE consents SET revoked_at = :now
 WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND revoked_at IS NULL;   -- 0 rows: stop, change nothing
-UPDATE token_families SET revoked_at = :now, revoked_reason = 'consent_removed'
-WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND revoked_at IS NULL;
 DELETE FROM authorization_codes
 WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND family_id IS NULL;
+UPDATE token_families SET revoked_at = :now, revoked_reason = 'consent_removed'
+WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND revoked_at IS NULL;
 ```
 
-The first statement is the lock. A second removal at the same time waits on the row, then matches no row and stops. A family that a reuse or a sign-out revoked keeps its reason. The delete removes only unredeemed codes, because a family points to a redeemed code. The session of the browser and the families of other clients do not change.
+The first statement is the lock. A second removal at the same time waits on the row, then matches no row and stops. A family that a reuse or a sign-out revoked keeps its reason. The delete comes before the family update on purpose. A redemption that runs at the same time holds its code row, so the delete waits. Then the delete skips that code, and the family update sees and revokes the new family. A redemption that starts later finds no code. The delete removes only unredeemed codes, because a family points to a redeemed code. One gap stays: an `/authorize` request that read the consent before the revocation can still insert a code after it (milliseconds). The session of the browser and the families of other clients do not change.
 
 **End a session** (`/oauth/v1/logout`, `/session/v1/logout`, D33). Three statements in one transaction:
 ```sql

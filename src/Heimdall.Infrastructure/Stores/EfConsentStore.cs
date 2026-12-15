@@ -23,6 +23,12 @@ internal sealed class EfConsentStore : IConsentStore
     public Task<Consent?> FindAsync(Guid tenantId, Guid userId, Guid clientPk, CancellationToken cancellationToken) =>
         _db.Consents.SingleOrDefaultAsync(c => c.TenantId == tenantId && c.UserId == userId && c.ClientPk == clientPk, cancellationToken);
 
+    public async Task<IReadOnlyList<Consent>> ListActiveAsync(Guid tenantId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) =>
+        await _db.Consents.AsNoTracking()
+            .Where(c => c.TenantId == tenantId && userIds.Contains(c.UserId) && c.RevokedAt == null)
+            .OrderByDescending(c => c.GrantedAt)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
     public void Add(Consent consent) => _db.Consents.Add(consent);
 
     public async Task<ConsentRevocation> RevokeAsync(Guid tenantId, Guid userId, Guid clientPk, DateTimeOffset now, CancellationToken cancellationToken)
@@ -41,20 +47,21 @@ internal sealed class EfConsentStore : IConsentStore
                 return ConsentRevocation.None;
             }
 
+            // The codes go first. A redemption that holds a code row makes the delete wait. After it commits, the delete
+            // skips that code (it has a family now), and the next statement sees the new family and revokes it. A redemption
+            // that starts later finds no code. A redeemed code stays: the family points to it.
+            var codes = await _db.Database.ExecuteSqlAsync(
+                $"""
+                DELETE FROM authorization_codes
+                WHERE  tenant_id = {tenantId} AND user_id = {userId} AND client_pk = {clientPk} AND family_id IS NULL
+                """,
+                cancellationToken).ConfigureAwait(false);
+
             // A family that a reuse or a sign-out already revoked keeps its reason. The access tokens die with the family (D44).
             var families = await _db.Database.ExecuteSqlAsync(
                 $"""
                 UPDATE token_families SET revoked_at = {now}, revoked_reason = 'consent_removed'
                 WHERE  tenant_id = {tenantId} AND user_id = {userId} AND client_pk = {clientPk} AND revoked_at IS NULL
-                """,
-                cancellationToken).ConfigureAwait(false);
-
-            // A code that was issued before the revocation must not start a new family after it. A redeemed code stays:
-            // the family points to it.
-            var codes = await _db.Database.ExecuteSqlAsync(
-                $"""
-                DELETE FROM authorization_codes
-                WHERE  tenant_id = {tenantId} AND user_id = {userId} AND client_pk = {clientPk} AND family_id IS NULL
                 """,
                 cancellationToken).ConfigureAwait(false);
 
