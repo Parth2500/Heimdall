@@ -45,7 +45,15 @@ public sealed class SmtpEmailSender : IEmailSender
     {
         var mime = new MimeMessage();
         mime.From.Add(new MailboxAddress(options.FromName, options.FromAddress));
-        mime.To.Add(MailboxAddress.Parse(message.To));
+
+        // The recipient must be exactly the stored address: no display name, no group, no second recipient (D57).
+        var recipient = MailboxAddress.Parse(message.To);
+        if (!string.Equals(recipient.Address, message.To, StringComparison.Ordinal) || !string.IsNullOrEmpty(recipient.Name))
+        {
+            throw new FormatException("The recipient is not a plain address.");
+        }
+
+        mime.To.Add(recipient);
         mime.Subject = message.Subject;
         mime.Body = new TextPart("plain") { Text = message.Body };
         return mime;

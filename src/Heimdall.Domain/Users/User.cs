@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Heimdall.Domain.Common;
 
 namespace Heimdall.Domain.Users;
@@ -8,7 +9,7 @@ public enum UserStatus
     Disabled,
 }
 
-public sealed class User
+public sealed partial class User
 {
     private User(
         Guid id,
@@ -58,19 +59,18 @@ public sealed class User
     public const int MaxNameLength = 100;
 
     /// <summary>
-    /// A cheap shape check: one or more characters, an at sign, one or more characters, no space. The code that was sent
-    /// proves the address (D57), so the check does not try to parse RFC 5322. At most 254 characters (RFC 5321).
+    /// Accepts a plain address only: a dot-atom local part (at most 64 characters), an at sign, and a domain of letters,
+    /// digits, and hyphens. It refuses a display name, an angle bracket, a comma, a quote, a comment, and any space.
+    /// Heimdall sends the code to this exact text and stores it as the verified address (D57, D62). A looser check could
+    /// let the mail parser read a different recipient than the stored address ("Bob&lt;a@evil.example&gt;"). At most 254
+    /// characters (RFC 5321).
     /// </summary>
-    public static bool IsValidEmail(string? email)
-    {
-        if (string.IsNullOrWhiteSpace(email) || email.Length > 254)
-        {
-            return false;
-        }
+    /// <remarks>shortcut: no quoted local part and no non-ASCII address (RFC 6531). Add them when a user needs one.</remarks>
+    public static bool IsValidEmail(string? email) =>
+        email is { Length: <= 254 } && PlainAddress().IsMatch(email) && email.IndexOf('@', StringComparison.Ordinal) <= 64;
 
-        var at = email.IndexOf('@', StringComparison.Ordinal);
-        return at > 0 && at < email.Length - 1 && email.IndexOf('@', at + 1) < 0 && !email.Any(char.IsWhiteSpace);
-    }
+    [GeneratedRegex(@"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    private static partial Regex PlainAddress();
 
     public static string NormalizeEmail(string email) => Guard.NotBlank(email, nameof(email)).ToLowerInvariant();
 

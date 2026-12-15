@@ -63,6 +63,16 @@ public class RegistrationDomainTests
     [InlineData("@b", false)]
     [InlineData("a@", false)]
     [InlineData("a b@c", false)]
+    [InlineData("Bob<a@evil.example>", false)]
+    [InlineData("a@evil.example>", false)]
+    [InlineData("a,b@c.com", false)]
+    [InlineData("\"a\"@c.com", false)]
+    [InlineData("a(comment)@c.com", false)]
+    [InlineData("a@-c.com", false)]
+    [InlineData("a@c..com", false)]
+    [InlineData("a@c.com.", false)]
+    [InlineData("ü@c.com", false)]
+    [InlineData("first.last+tag@sub.example.co", true)]
     [InlineData("", false)]
     [InlineData(null, false)]
     public void The_email_shape_check_is_cheap_and_strict_about_the_at_sign(string? email, bool expected)
@@ -71,12 +81,14 @@ public class RegistrationDomainTests
     }
 
     [Fact]
-    public void An_address_has_at_most_254_characters()
+    public void An_address_has_at_most_254_characters_and_a_local_part_at_most_64()
     {
-        var local = new string('a', 242);
+        string Domain(int labels) => string.Join('.', Enumerable.Repeat(new string('b', 60), labels));
 
-        Assert.True(User.IsValidEmail(local + "@example.com"));
-        Assert.False(User.IsValidEmail(local + "a@example.com"));
+        Assert.True(User.IsValidEmail("a@" + Domain(4)));
+        Assert.False(User.IsValidEmail("a@" + Domain(5)));
+        Assert.True(User.IsValidEmail(new string('a', 64) + "@c.com"));
+        Assert.False(User.IsValidEmail(new string('a', 65) + "@c.com"));
     }
 
     [Fact]
