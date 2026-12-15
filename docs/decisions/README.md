@@ -1,6 +1,6 @@
 # Decision records
 
-The current decisions are in the decision tables: D1 to D56 in the [threat model](../threat-model.md), and U1 to U17 in the [front-end design](../frontend-design.md). A table shows only what is true now.
+The current decisions are in the decision tables: D1 to D67 in the [threat model](../threat-model.md), and U1 to U17 in the [front-end design](../frontend-design.md). A table shows only what is true now.
 
 A decision record keeps the history. Each record is one change to a decision: what was true before, what is true after, and the reason. A correction to the first draft also gets a record. A new decision gets a row in its table and no record.
 
@@ -31,3 +31,4 @@ A decision record keeps the history. Each record is one change to a decision: wh
 | [DR-014](014-sign-out-of-one-account.md) | 2026-11-12 | A sign-out ends one account and keeps the cookie (#41) |
 | [DR-015](015-account-features-first-in-phase-3.md) | 2026-11-14 | Phase 3 starts with account features, for one shared tenant |
 | [DR-016](016-sign-in-in-two-steps.md) | 2026-12-14 | The sign-in page has two steps (#41) |
+| [DR-017](017-registration-and-password-reset.md) | 2026-12-15 | Registration, email verification, and password reset are in scope (#28) |

@@ -137,6 +137,17 @@ interface Problem {
               {{ step() === 'email' ? 'Continue' : busy() ? 'Signing in' : 'Sign in' }}
             </button>
           </form>
+
+          @if (step() === 'password') {
+            <p>
+              <a class="hd-link" [href]="'/account/reset?request_id=' + id">Forgot password?</a>
+            </p>
+          } @else if (canRegister()) {
+            <p>
+              New here?
+              <a class="hd-link" [href]="'/account/signup?request_id=' + id">Create an account</a>
+            </p>
+          }
         }
 
         <p class="hd-note">
@@ -171,6 +182,8 @@ export class LoginPage {
   protected readonly fixed = signal(false);
   private readonly confirming = signal(false);
   protected readonly clientName = signal<string | null>(null);
+  /** False when the tenant closed sign-up (D63): the page then shows no sign-up link. */
+  protected readonly canRegister = signal(false);
 
   protected readonly title = computed(() => {
     if (this.step() === 'email') {
@@ -202,6 +215,7 @@ export class LoginPage {
     const state = (history.state ?? {}) as { email?: unknown; another?: unknown };
     const list = await this.api.accounts(this.requestId).catch(() => null);
     this.clientName.set(list?.client_name ?? null);
+    this.canRegister.set(list?.can_register === true);
 
     const named = list?.accounts.find((a) => a.sid === list.sign_in_sid);
     const known = typeof state.email === 'string' ? state.email : null;

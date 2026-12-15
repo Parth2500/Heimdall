@@ -6,6 +6,21 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-15
+
+- Added: sign-up. `POST /session/v1/signup`, `/challenge/code` and `/challenge/password` send a six-digit code by email, then create the user with a verified address. Every address gets the same answer (D57 to D64, DR-017). Operators: set `Heimdall:Registration:CodeKey`.
+- Added: the account pages `/account/signup` and `/account/reset` (U19), and "Create an account" and "Forgot password?" on the sign-in page. `GET /session/v1/accounts` has a new field `can_register`: false when the tenant closed sign-up.
+- Added: password reset (D65, D66). `POST /session/v1/reset` sends a code to a known account, and a "no account" email to any other address, with the same answer. The password step (`/challenge/password`) then changes the password, ends every session of the user, revokes every token family (reason `password_reset`), queues back-channel logouts, sends a security email, and signs the user in on this browser. A closed sign-up does not stop a reset.
+- Added: the breached-password check (#29, D14, D67). `POST /session/v1/challenge/password` answers `400 breached_password` for a password in the Have I Been Pwned list. If the check does not answer, it answers `503` and keeps the challenge. Operators: see `Heimdall:BreachCheck`.
+- Changed: `/userinfo` releases `name` with the `profile` scope. `email_verified` is true for users who signed up with a code. Discovery lists `profile` and `name`.
+- Added: tenants have `registration_open` (default true). New rate limit `Challenge` (10 per hour for each IP).
+- Changed: the "Sign out" link on the account picker keeps the sign-in in progress. After the sign-out, the page returns to the picker (#140).
+- Changed: the signed-out page no longer says "You are signed out" when other accounts stay signed in. It now says "Account signed out" (#140).
+- Fixed: a sign-in request that the Origin or antiforgery check refuses no longer takes a sign-in permit. A page on another site could use up the 5 permits of a visitor (#137).
+- Added: the email outbox and its job, with an SMTP sender (MailKit) and a file sink for Development. Nothing sends email yet: sign-up and reset use it next. The new table `email_outbox` needs the migration `AddEmailOutbox`. The runbook has the settings in `Heimdall:Email` (#28, D60).
+- Added: `/userinfo` has a rate limit of 600 requests each minute for each IP (`Heimdall:RateLimits:UserInfo`). Before, it had none (#136).
+- Added: `seed-dev` creates a second development user, `bob@acme.localhost`, and the Bruno collection has a folder for the account picker requests (#141).
+
 #### 2026-12-14
 
 - Added: the account picker page at `/account/select-account`. The server redirected there before, but did not serve the page (#41).

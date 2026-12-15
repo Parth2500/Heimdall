@@ -94,6 +94,15 @@ Heimdall checks `client_id` and `redirect_uri` first. If either one is wrong, He
 
 You see this case during development as "the user is stuck on a Heimdall error page". Check that `client_id` and `redirect_uri` match the registration exactly.
 
+### New users and forgotten passwords
+
+Heimdall shows the sign-up and reset pages inside the same sign-in. You build nothing for them.
+
+- **Sign-up.** The sign-in page shows "Create an account" when the tenant allows it. The user enters a name and an email address, then a six-digit code that Heimdall emails, then a password. After that, Heimdall continues your authorization request as for any sign-in. A tenant can close sign-up.
+- **Verified address.** A user who signed up has proven the address. Your `/userinfo` response then has `email_verified: true`. A user that an operator created has `false`. The `name` claim comes with the `profile` scope when the user gave a name.
+- **Forgot password.** The password step shows "Forgot password?". After a reset, Heimdall ends every session of the user and revokes every refresh token. Your app gets a [back-channel logout](sign-out.md) if you registered one. Your next token request with an old refresh token fails with `invalid_grant`. Send the user to `/authorize` again.
+- **No enumeration.** Heimdall gives the same answer for every address. Your app cannot learn whether an account exists, and neither can the user's visitors.
+
 ## Step 4: Handle the callback
 
 Heimdall redirects the browser to your `redirect_uri`. A success has these query parameters:

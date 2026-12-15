@@ -1,0 +1,19 @@
+meta {
+  name: List after forgetting
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{issuer}}/session/v1/accounts
+  body: none
+  auth: none
+}
+
+tests {
+  test("no longer lists the second user", function () {
+    const emails = res.getBody().accounts.map((a) => a.email);
+    expect(emails).to.not.include(bru.getEnvVar("secondUserEmail"));
+    expect(emails).to.include(bru.getEnvVar("userEmail"));
+  });
+}

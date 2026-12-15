@@ -1,0 +1,33 @@
+meta {
+  name: Sign out the second account
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{issuer}}/session/v1/logout
+  body: json
+  auth: none
+}
+
+headers {
+  X-XSRF-TOKEN: {{xsrf}}
+}
+
+body:json {
+  {
+    "sid": "{{secondSid}}"
+  }
+}
+
+docs {
+  With a sid, the sign-out ends that account only (D33). The other account stays signed in. A malformed sid is a 400,
+  never "every account".
+}
+
+tests {
+  test("names the signed-out page", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().redirect_to).to.contain("/account/signed-out");
+  });
+}

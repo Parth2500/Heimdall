@@ -4,10 +4,13 @@ import { BrowserNavigation } from './session/flow';
 
 export const REQUEST_ID = '0192d7c3-0000-7000-8000-000000000001';
 
-export function routeWith(query: Record<string, string>): Provider {
+export function routeWith(
+  query: Record<string, string>,
+  data: Record<string, unknown> = {},
+): Provider {
   return {
     provide: ActivatedRoute,
-    useValue: { snapshot: { queryParamMap: convertToParamMap(query) } },
+    useValue: { snapshot: { queryParamMap: convertToParamMap(query), data } },
   };
 }
 

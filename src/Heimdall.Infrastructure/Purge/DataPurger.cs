@@ -6,7 +6,7 @@ namespace Heimdall.Infrastructure.Purge;
 
 /// <summary>The rows that one purge pass deleted, for each table.</summary>
 public sealed record PurgeResult(
-    int Families, int Codes, int Requests, int Sessions, int LoginThrottles, int DpopProofs, int BackchannelLogouts = 0, int ClientAssertions = 0);
+    int Families, int Codes, int Requests, int Sessions, int LoginThrottles, int DpopProofs, int BackchannelLogouts = 0, int ClientAssertions = 0, int EmailOutbox = 0, int EmailChallenges = 0);
 
 /// <summary>
 /// Deletes rows that no flow needs any more (docs/schema-design.md, "Purge job"). It is a platform operation across all
@@ -159,7 +159,37 @@ public sealed class DataPurger
                 cancellationToken),
             cancellationToken).ConfigureAwait(false);
 
-        return new PurgeResult(families, codes, requests, sessions, throttles, proofs, logouts, assertions);
+        // D60: an unsent email older than the retention is of no use, and its row holds a code.
+        var emailCutoff = now - _options.EmailRetention;
+        var emails = await RepeatAsync(
+            () => db.Database.ExecuteSqlAsync(
+                $"""
+                DELETE FROM email_outbox
+                WHERE id IN (
+                    SELECT id FROM email_outbox
+                    WHERE  created_at < {emailCutoff}
+                    LIMIT  {batch}
+                    FOR UPDATE SKIP LOCKED)
+                """,
+                cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+
+        // D61: the mail limits count the challenges of the last day, so a challenge stays 24 hours after its expiry.
+        var challengeCutoff = now - _options.ChallengeRetention;
+        var challenges = await RepeatAsync(
+            () => db.Database.ExecuteSqlAsync(
+                $"""
+                DELETE FROM email_challenges
+                WHERE id IN (
+                    SELECT id FROM email_challenges
+                    WHERE  expires_at < {challengeCutoff}
+                    LIMIT  {batch}
+                    FOR UPDATE SKIP LOCKED)
+                """,
+                cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+
+        return new PurgeResult(families, codes, requests, sessions, throttles, proofs, logouts, assertions, emails, challenges);
     }
 
     private async Task<int> RepeatAsync(Func<Task<int>> deleteBatch, CancellationToken cancellationToken)

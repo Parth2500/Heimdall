@@ -43,7 +43,7 @@ Host: acme.example.com
 | An ID token of this browser's current session | Heimdall ends the session at once. Then it sends the browser to your URI with `state`. |
 | No ID token, or an ID token of an older session | Heimdall asks the user: "Sign out of Heimdall?". The session ends only when the user clicks "Sign out". Then the browser goes to your URI. |
 | No Heimdall session in the browser | Nothing to end. The browser goes to your URI at once. |
-| A URI that is not registered for your client, or no client | Heimdall shows its own "You are signed out" page and redirects nowhere. |
+| A URI that is not registered for your client, or no client | Heimdall shows its own "Account signed out" page and redirects nowhere. |
 | A `client_id` that differs from the ID token's `aud`, a `state` over 512 characters, or a repeated parameter | Heimdall shows its error page, ends nothing, and redirects nowhere. |
 
 Why the confirmation: another site can send a browser to this endpoint. Without the ID token of the current session, Heimdall cannot know that the request comes from an app of that session. A click on a Heimdall page proves that the user wants to sign out (logout CSRF).

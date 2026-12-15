@@ -59,6 +59,25 @@ async function fill(fixture: ComponentFixture<LoginPage>, email: string, passwor
 const heading = (root: HTMLElement) => root.querySelector('h1')?.textContent?.trim();
 
 describe('LoginPage', () => {
+  it('links to sign-up only when the tenant allows it, and to reset on the password step', async () => {
+    const open = await render({ request_id: REQUEST_ID }, vi.fn(), { can_register: true });
+    const signUp = open.root.querySelector<HTMLAnchorElement>('a[href^="/account/signup"]');
+    expect(signUp?.getAttribute('href')).toBe(`/account/signup?request_id=${REQUEST_ID}`);
+    expect(open.root.querySelector('a[href^="/account/reset"]')).toBeNull();
+    await fill(open.fixture, 'alice@acme.localhost', '');
+    expect(open.root.querySelector('a[href^="/account/reset"]')?.getAttribute('href')).toBe(
+      `/account/reset?request_id=${REQUEST_ID}`,
+    );
+    expect(open.root.querySelector('a[href^="/account/signup"]')).toBeNull();
+  });
+
+  it('shows no sign-up link when the tenant closed sign-up', async () => {
+    TestBed.resetTestingModule();
+    const { root } = await render({ request_id: REQUEST_ID }, vi.fn(), { can_register: false });
+
+    expect(root.querySelector('a[href^="/account/signup"]')).toBeNull();
+  });
+
   it('shows no form without a valid request_id', async () => {
     const { root } = await render({ request_id: 'https://evil.example' });
 

@@ -1,0 +1,31 @@
+meta {
+  name: Resume the request
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{issuer}}/oauth/v1/authorize/resume?request_id={{requestId}}
+  body: none
+  auth: none
+}
+
+params:query {
+  request_id: {{requestId}}
+}
+
+settings {
+  encodeUrl: true
+  followRedirects: false
+}
+
+docs {
+  The stored request now names an account, so Heimdall issues the code for that account.
+}
+
+tests {
+  test("redirects to the registered URI with a code", function () {
+    expect(res.getStatus()).to.equal(302);
+    expect(res.getHeader("location")).to.match(/^https:\/\/demo\.localhost:4300\/callback\?.*code=/);
+  });
+}

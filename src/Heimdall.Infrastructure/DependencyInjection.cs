@@ -4,6 +4,7 @@ using Heimdall.Application.Authorization;
 using Heimdall.Application.Clients;
 using Heimdall.Application.Dpop;
 using Heimdall.Application.Keys;
+using Heimdall.Application.Registration;
 using Heimdall.Application.Logout;
 using Heimdall.Application.Sessions;
 using Heimdall.Application.Tenants;
@@ -73,6 +74,8 @@ public static class DependencyInjection
         services.AddScoped<ISessionStore, EfSessionStore>();
         services.AddScoped<IAuthorizationStore, EfAuthorizationStore>();
         services.AddScoped<ITokenStore, EfTokenStore>();
+        services.AddScoped<IEmailChallengeStore, EfEmailChallengeStore>();
+        services.AddScoped<IPasswordResetStore, EfPasswordResetStore>();
         services.AddSingleton<ISecurityAlerts, LoggingSecurityAlerts>();
         services.TryAddSingleton(new PasswordHashingOptions());
         services.AddSingleton<IPasswordHasher, Argon2idPasswordHasher>();

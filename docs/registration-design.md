@@ -1,6 +1,6 @@
 # Registration, Email Verification, and Password Reset: Design Note (#28)
 
-Status: **Proposed** (2026-12-14). The owner has not approved it. No code exists. Each approved decision gets a number in the [threat model](threat-model.md) with the build step that uses it.
+Status: **Approved** (2026-12-15). The owner approved the note and all eight recommendations in section 8 (DR-017). R1 to R11 are D57 to D67 in the [threat model](threat-model.md). Build steps are in section 10.
 
 This note designs recorded scope (DR-015). It changes one statement: the threat model says that registration and reset are out of scope. It also covers the breached-password check (#29, D14).
 
@@ -26,7 +26,7 @@ A person creates an account in a tenant without an administrator. The person pro
 | Challenge cookie | A `__Host-` cookie with a random secret. It binds a challenge to the browser that started it. |
 | Outbox | A table of emails that wait for delivery. |
 
-These terms go into the glossary when the owner approves the note.
+These terms are in the glossary of the threat model.
 
 ## 4. Proposed decisions
 

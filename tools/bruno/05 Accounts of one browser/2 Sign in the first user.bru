@@ -1,0 +1,33 @@
+meta {
+  name: Sign in the first user
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{issuer}}/session/v1/login
+  body: json
+  auth: none
+}
+
+headers {
+  X-XSRF-TOKEN: {{xsrf}}
+}
+
+body:json {
+  {
+    "email": "{{userEmail}}",
+    "password": "{{userPassword}}"
+  }
+}
+
+docs {
+  The browser keeps one session cookie for all of its accounts (D55). A sign-in with the cookie of an earlier sign-in
+  adds the account to the list.
+}
+
+tests {
+  test("signs the first user in", function () {
+    expect(res.getStatus()).to.equal(204);
+  });
+}

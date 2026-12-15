@@ -49,7 +49,7 @@ internal static partial class SessionEndpoints
         group.MapGet("/csrf", Csrf)
             .WithSummary("Sets the antiforgery cookies. Call it before any POST.")
             .Produces(StatusCodes.Status204NoContent);
-        group.MapPost("/login", LoginAsync).RequireRateLimiting(RateLimits.LoginPolicy)
+        group.MapPost("/login", LoginAsync)
             .WithSummary("Signs the user in and sets the session cookie.")
             .Accepts<LoginBody>("application/json")
             .Produces(StatusCodes.Status204NoContent)
@@ -100,6 +100,7 @@ internal static partial class SessionEndpoints
             .Produces<ErrorBody>(StatusCodes.Status401Unauthorized)
             .Produces<ErrorBody>(StatusCodes.Status403Forbidden)
             .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType);
+        MapRegistration(group);
     }
 
     /// <summary>Issues the antiforgery tokens. The page calls it before the login form.</summary>
@@ -121,6 +122,7 @@ internal static partial class SessionEndpoints
         HttpContext context,
         IAntiforgery antiforgery,
         SessionService sessions,
+        ClientRateLimiter limiter,
         HeimdallMetrics metrics,
         ILoggerFactory loggers)
     {
@@ -130,6 +132,13 @@ internal static partial class SessionEndpoints
         if (await RefuseBrowserRequestAsync(context, antiforgery, logger).ConfigureAwait(false) is { } refused)
         {
             return refused;
+        }
+
+        // After the CSRF checks, so a refused cross-site request takes no permit (#137). Before Argon2id.
+        if (!limiter.TryAcquireLogin(context, out var retryAfter))
+        {
+            await RateLimits.WriteRejectedAsync(context, retryAfter).ConfigureAwait(false);
+            return Results.Empty;
         }
 
         LoginBody? body;
@@ -269,7 +278,8 @@ internal static partial class SessionEndpoints
                 list.Accounts.Count(a => a.SignedIn) < SessionList.MaxSessions,
                 list.ClientName,
                 list.LoginHint,
-                list.SignInSid),
+                list.SignInSid,
+                TenantResolutionMiddleware.GetRequestContext(context).Tenant.RegistrationOpen),
             Json);
     }
 
@@ -531,7 +541,8 @@ internal static partial class SessionEndpoints
         [property: JsonPropertyName("can_add")] bool CanAdd,
         [property: JsonPropertyName("client_name")] string? ClientName,
         [property: JsonPropertyName("login_hint")] string? LoginHint,
-        [property: JsonPropertyName("sign_in_sid")] string? SignInSid);
+        [property: JsonPropertyName("sign_in_sid")] string? SignInSid,
+        [property: JsonPropertyName("can_register")] bool CanRegister);
 
     private sealed record LogoutResultBody([property: JsonPropertyName("redirect_to")] string RedirectTo);
 

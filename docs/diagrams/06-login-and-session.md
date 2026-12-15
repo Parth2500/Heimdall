@@ -75,3 +75,38 @@ sequenceDiagram
     H->>DB: Decision of this user: approve inserts the code, deny deletes R
     H->>B: Redirect to redirect_uri (code, or error=access_denied)
 ```
+
+## Sign-up (D57 to D64)
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant H as Heimdall
+    participant M as Email outbox and job
+    B->>H: POST /signup (name, email, request_id)
+    H->>H: Check tenant open, stored request, mail limits
+    H->>M: Queue code email (or "account exists" email, no code)
+    H-->>B: 204 and challenge cookie (same for every address)
+    B->>H: POST /challenge/code (code)
+    H->>H: One statement counts the attempt, then compare HMAC
+    H-->>B: 204 (challenge verified)
+    B->>H: POST /challenge/password (password)
+    H->>H: Delete challenge, create user with email_verified_at
+    H-->>B: 204 and session cookie
+```
+
+## Password reset (D65, D66)
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant H as Heimdall
+    participant DB as PostgreSQL
+    B->>H: POST /reset (email, request_id)
+    H-->>B: 204 and challenge cookie (same for every address)
+    Note over H: A known active account gets a code. Any other address gets an email with no code.
+    B->>H: POST /challenge/code, then POST /challenge/password
+    H->>DB: One transaction: new hash, end all sessions, revoke all families, queue back-channel logouts
+    H->>H: Queue the security email, start a new session
+    H-->>B: 204 and session cookie
+```

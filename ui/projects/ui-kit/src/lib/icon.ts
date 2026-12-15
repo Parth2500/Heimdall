@@ -3,6 +3,8 @@ import { Component, computed, input } from '@angular/core';
 /** Authored icons on a 24px grid, one stroke weight (1.75), square caps to match the controls. */
 const PATHS = {
   alert: ['M12 3.5 2.5 20h19z', 'M12 10v4.5', 'M12 17.2v.3'],
+  check: ['M4 12.5 9.5 18 20 6.5'],
+  circle: ['M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z'],
   eye: ['M2.5 12Q12 3.5 21.5 12Q12 20.5 2.5 12z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
   'eye-off': [
     'M2.5 12Q12 3.5 21.5 12Q12 20.5 2.5 12z',

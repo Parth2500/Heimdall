@@ -28,6 +28,8 @@ export interface Accounts {
   readonly login_hint?: string | null;
   /** The listed account that must enter its password again. */
   readonly sign_in_sid?: string | null;
+  /** False when the tenant closed sign-up (D63). The page then shows no sign-up link. */
+  readonly can_register?: boolean;
 }
 
 /** A failed call: the HTTP status, the `error` code of the body, and `Retry-After` in seconds. */
@@ -69,6 +71,30 @@ export class SessionApi {
 
   login(email: string, password: string): Promise<void> {
     return this.call(this.http.post<void>(`${SESSION_API}/login`, { email, password }));
+  }
+
+  /** Starts a sign-up. The answer is the same for every address (D59). The cookie is set by the server. */
+  signUp(name: string, email: string, requestId: string): Promise<void> {
+    return this.call(
+      this.http.post<void>(`${SESSION_API}/signup`, { name, email, request_id: requestId }),
+    );
+  }
+
+  /** Starts a password reset. The answer is the same for every address (D59). */
+  reset(email: string, requestId: string): Promise<void> {
+    return this.call(
+      this.http.post<void>(`${SESSION_API}/reset`, { email, request_id: requestId }),
+    );
+  }
+
+  /** Checks the code of the challenge cookie. */
+  challengeCode(code: string): Promise<void> {
+    return this.call(this.http.post<void>(`${SESSION_API}/challenge/code`, { code }));
+  }
+
+  /** Sets the password, finishes the sign-up or the reset, and signs the user in. */
+  challengePassword(password: string): Promise<void> {
+    return this.call(this.http.post<void>(`${SESSION_API}/challenge/password`, { password }));
   }
 
   accounts(requestId?: string): Promise<Accounts> {

@@ -166,6 +166,32 @@ public sealed class PurgeTests
     }
 
     [DockerFact]
+    public async Task Unsent_emails_are_deleted_after_their_retention()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var fixture = await SetUpAsync(api);
+        var now = api.Time.GetUtcNow();
+        EmailOutboxRecord Row(DateTimeOffset created) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = fixture.TenantId,
+            Recipient = "alice@example.com",
+            Template = 1,
+            ProtectedValues = "protected",
+            CreatedAt = created,
+            NextAttemptAt = created,
+        };
+        var old = Row(now - TimeSpan.FromDays(2));
+        var recent = Row(now - TimeSpan.FromHours(1));
+        await SaveAsync(fixture, db => db.EmailOutbox.AddRange(old, recent));
+
+        var result = await PurgeAsync(fixture);
+
+        Assert.True(result.EmailOutbox >= 1);
+        Assert.Equal([recent.Id], await ReadAsync(fixture, db => db.EmailOutbox.Select(r => r.Id).ToListAsync()));
+    }
+
+    [DockerFact]
     public async Task A_pass_repeats_small_batches_until_nothing_is_left()
     {
         await using var api = new HeimdallApiFactory(_postgres);

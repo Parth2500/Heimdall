@@ -1,0 +1,23 @@
+meta {
+  name: List after the sign-out
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{issuer}}/session/v1/accounts
+  body: none
+  auth: none
+}
+
+docs {
+  The signed-out account stays in the list as "signed_out" until the user forgets it (D55).
+}
+
+tests {
+  test("shows one account signed in and one signed out", function () {
+    const byEmail = Object.fromEntries(res.getBody().accounts.map((a) => [a.email, a.state]));
+    expect(byEmail[bru.getEnvVar("userEmail")]).to.equal("signed_in");
+    expect(byEmail[bru.getEnvVar("secondUserEmail")]).to.equal("signed_out");
+  });
+}

@@ -15,8 +15,11 @@ import { PageFrame } from './page-frame';
     <acct-page>
       <div hdStatement>
         @if (signedOut) {
-          <h1 class="hd-title">You are signed out</h1>
-          <p class="hd-subtitle">Heimdall ended your session on this browser.</p>
+          <h1 class="hd-title">Account signed out</h1>
+          <p class="hd-subtitle">
+            Heimdall ended that session on this browser. Other accounts on this browser can stay
+            signed in.
+          </p>
         } @else {
           <acct-no-sign-in-statement />
         }

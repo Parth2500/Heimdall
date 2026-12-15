@@ -48,6 +48,15 @@ async function render(
 const toLogin = (state: object) => [['/login'], { queryParams: { request_id: REQUEST_ID }, state }];
 
 describe('SelectAccountPage', () => {
+  it('keeps the request in the sign-out link (#140)', async () => {
+    const { root } = await render();
+
+    const link = Array.from(root.querySelectorAll('a')).find(
+      (a) => a.textContent?.trim() === 'Sign out',
+    );
+    expect(link?.getAttribute('href')).toBe(`/account/logout?request_id=${REQUEST_ID}`);
+  });
+
   it('lists each account with its state and names the client', async () => {
     const { root } = await render();
 

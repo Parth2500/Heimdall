@@ -116,7 +116,18 @@ public sealed class SessionService
             return SignInResult.Failed;
         }
 
-        var user = login.User!;
+        return await StartSessionAsync(context, login.User!, cookie, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Starts a session for a user whom the caller has already authenticated: a password check, or a verified sign-up
+    /// (D62). Everything else is as for <see cref="SignInAsync"/>: a new session ID, the list rules, and the audit event.
+    /// </summary>
+    public async Task<SignInResult> StartSessionAsync(RequestContext context, User user, string? cookie, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(user);
+
         var now = _time.GetUtcNow();
         var listed = await ListAsync(context, cookie, cancellationToken).ConfigureAwait(false);
         var sessionId = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
