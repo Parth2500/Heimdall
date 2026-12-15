@@ -75,7 +75,9 @@ import { NoSignInStatement, NoSignInText } from './no-sign-in-text';
               This browser holds five signed-in accounts. Sign out of one to add another.
             </p>
           }
-          <p class="hd-note"><a class="hd-link" href="/account/logout">Sign out</a></p>
+          <p class="hd-note">
+            <a class="hd-link" [href]="'/account/logout?request_id=' + requestId">Sign out</a>
+          </p>
         } @else if (problem()) {
           <button class="hd-button hd-button--block" type="button" (click)="retry()">
             Try again

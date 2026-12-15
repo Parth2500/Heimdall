@@ -79,8 +79,16 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<IKeyMaterialStore>();
             services.AddDevelopmentKeyFile(_postgres.KeyFilePath);
             services.Configure<IssuerOptions>(options => options.Port = null);
+
+            // The tests never call the real breached-password API (D67). A test sets the answer.
+            services.RemoveAll<IBreachedPasswordCheck>();
+            services.AddSingleton(BreachCheck);
+            services.AddSingleton<IBreachedPasswordCheck>(BreachCheck);
         });
     }
+
+    /// <summary>The stand-in for the breached-password check. It says "clean" until a test changes it.</summary>
+    public StubBreachCheck BreachCheck { get; } = new();
 
     public HttpClient ClientFor(string host, string scheme = "https", bool handleCookies = true) =>
         CreateClient(new WebApplicationFactoryClientOptions
@@ -235,4 +243,12 @@ internal static class AccountFixture
     });
 
     public static string Directory => Root.Value;
+}
+
+/// <summary>A breached-password check with a set answer.</summary>
+public sealed class StubBreachCheck : IBreachedPasswordCheck
+{
+    public BreachCheckResult Result { get; set; } = BreachCheckResult.Clean;
+
+    public Task<BreachCheckResult> CheckAsync(string password, CancellationToken cancellationToken) => Task.FromResult(Result);
 }

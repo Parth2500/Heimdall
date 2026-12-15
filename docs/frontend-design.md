@@ -330,7 +330,7 @@ Status: **Proposed** on 2026-10-26, built with issue #40. Claude asks the owner 
 |---|---|
 | `/account/logout` | "Sign out of Heimdall?" and a "Sign out" button. The note "To stay signed in, close this tab." Nothing ends until the click. |
 | `/account/logout`, failed call | "Heimdall did not sign you out. Check your connection, then try again." |
-| `/account/signed-out?logout=done` | "You are signed out". To use that account again, the user enters its password. |
+| `/account/signed-out?logout=done` | "Account signed out". Other accounts can stay signed in. To use that account again, the user enters its password. |
 | `/account/signed-out` with no marker | The signed-out text of U4, as before. |
 
 ### U18. Account picker, two-step sign-in, and sign-out choice
@@ -350,7 +350,34 @@ Status: **Approved** by the owner on 2026-12-14, built with issue #41 from the a
 
 The picker passes an email to the login page in the navigation state, not in the URL (U4). `sign_in_sid` also names an account for `prompt=login` and `max_age`, when exactly one signed-in account fits the request.
 
-**Not built from the mockups.** The API gives no display name, no redirect host, and no sign-in time, so the pages show none. "Forgot password?" waits for password reset (N8). The confirm page does not mark the account of the `id_token_hint` first: the sealed value of U17 does not give it to the page.
+**Not built from the mockups.** The API gives no display name, no redirect host, and no sign-in time, so the pages show none. "Forgot password?" is on the password step (U19). The confirm page does not mark the account of the `id_token_hint` first: the sealed value of U17 does not give it to the page.
+
+### U19. Sign-up and reset pages
+
+Status: **Built** on 2026-12-15 from the approved [registration design note](registration-design.md) (DR-017). The pages follow the `Signup-*`, `Forgot-Password`, and `Reset-Password` mockups, with the changes below.
+
+| Page | Shown to the user |
+|---|---|
+| `/account/signup` | Three steps: details (name and email), email code, password. A list of the steps shows the current one. |
+| `/account/reset` | Three steps: email, email code, new password. It has no step list, as in the mockup. |
+| `/account/login` | "Create an account" on the email step, only when the tenant allows sign-up (`can_register` of `/session/v1/accounts`, D63). "Forgot password?" on the password step. |
+
+One component serves both paths. The route data `purpose` picks the texts and the endpoint. Both pages read only `request_id` from the URL (U4). A start gives one answer for every address (D59), so the page says "If an account exists" at reset and never shows whether one does. After the password step, the page sends the browser to the resume path, as the login page does.
+
+**Changes from the mockups.**
+
+| Mockup | Page | Reason |
+|---|---|---|
+| Terms and privacy checkbox | None | No terms exist. Decided in the design note (question 4). |
+| "Use a passkey instead" | None | Passkeys are #31. |
+| "Sign out of all other devices" checkbox | None | A reset always ends every session (R9, D65). |
+| "Different from your old password" rule | None | Heimdall does not keep old hashes, and the user may not have the old password. |
+| Six separate code boxes | One field with `autocomplete="one-time-code"` and `inputmode="numeric"` | A single field takes a paste, an SMS or password-manager fill, and a screen reader. |
+| "Account ready" page | None | The page goes back to the app at once. |
+
+**Texts.** A wrong code, an expired code, and a used-up challenge have one text, because the server gives one answer (D59). A breached password and a failed check have their own texts, and the challenge stays (D67). When the challenge is gone, the page returns to the first step and says so. The new code can be requested after 60 seconds, which matches the limit of one email each minute (D61).
+
+**Accessibility (U12).** Each field has a label, a hint tied by `aria-describedby`, and an error text tied the same way. A problem moves focus to the error box. A step change moves focus to the first field. The rules list gives its state in text, not only in color or icon. The count of characters is hidden from screen readers, because the list already says if the length is enough.
 
 ## 4. Flows
 

@@ -117,6 +117,42 @@ public sealed class RateLimitTests
     }
 
     [DockerFact]
+    public async Task Refused_cross_site_sign_in_requests_take_no_permit()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var tenant = await api.AddTenantAsync();
+        await api.AddUserAsync(tenant, "alice@example.com", "correct horse battery staple");
+        await using var host = WithLimit(api, "Login", 2);
+        using var browser = new BrowserSession(host, tenant.Host);
+        await browser.GetCsrfAsync();
+
+        // A page on another site posts again and again: a foreign Origin, then a missing antiforgery token (#137).
+        var tenantOrigin = browser.Origin;
+        browser.Origin = "https://evil.example";
+        for (var i = 0; i < 4; i++)
+        {
+            using var foreign = await browser.LoginAsync("alice@example.com", "wrong password value");
+            Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        }
+
+        browser.Origin = tenantOrigin;
+        for (var i = 0; i < 4; i++)
+        {
+            using var noToken = await browser.LoginAsync("alice@example.com", "wrong password value", withXsrf: false);
+            Assert.Equal(HttpStatusCode.Forbidden, noToken.StatusCode);
+        }
+
+        // The visitor still has both permits. The limit itself still holds, and it runs before the password hash.
+        using var first = await browser.LoginAsync("alice@example.com", "wrong password value");
+        using var second = await browser.LoginAsync("alice@example.com", "correct horse battery staple");
+        using var third = await browser.LoginAsync("alice@example.com", "correct horse battery staple");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, second.StatusCode);
+        await AssertRateLimitedAsync(third);
+    }
+
+    [DockerFact]
     public async Task Authorize_requests_are_limited_for_each_address()
     {
         await using var api = new HeimdallApiFactory(_postgres);
@@ -131,6 +167,24 @@ public sealed class RateLimitTests
         // Refused by the grant, not the limit: Heimdall's error page (U6).
         Assert.Equal(HttpStatusCode.Found, second.StatusCode);
         Assert.StartsWith("/account/error?", second.Headers.Location!.OriginalString, StringComparison.Ordinal);
+        await AssertRateLimitedAsync(third);
+    }
+
+    [DockerFact]
+    public async Task Userinfo_requests_are_limited_for_each_address()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var tenant = await api.AddTenantAsync();
+        await using var host = WithLimit(api, "UserInfo", 2);
+        using var http = host.CreateClient(new() { BaseAddress = new Uri($"https://{tenant.Host}/") });
+
+        using var first = await http.GetAsync("oauth/v1/userinfo");
+        using var second = await http.GetAsync("oauth/v1/userinfo");
+        using var third = await http.GetAsync("oauth/v1/userinfo");
+
+        // The first two reach the endpoint: no token, so a challenge. The third never gets there.
+        Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, second.StatusCode);
         await AssertRateLimitedAsync(third);
     }
 

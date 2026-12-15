@@ -407,6 +407,12 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<bool>("RegistrationOpen")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("registration_open");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -833,9 +839,91 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_token_families_idle", "idle_expires_at <= absolute_expires_at");
 
-                            t.HasCheckConstraint("ck_token_families_revoked_reason", "revoked_reason IS NULL OR revoked_reason IN ('reuse_detected', 'user_logout', 'admin', 'user_disabled', 'consent_removed')");
+                            t.HasCheckConstraint("ck_token_families_revoked_reason", "revoked_reason IS NULL OR revoked_reason IN ('reuse_detected', 'user_logout', 'admin', 'user_disabled', 'consent_removed', 'password_reset')");
 
                             t.HasCheckConstraint("ck_token_families_sid", "sid IS NULL OR length(sid) = 22");
+                        });
+                });
+
+            modelBuilder.Entity("Heimdall.Domain.Users.EmailChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<byte[]>("CodeHmac")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("code_hmac");
+
+                    b.Property<byte[]>("CookieHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("cookie_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("EmailNormalized")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("email_normalized");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("purpose");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("verified_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_email_challenges");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_email_challenges_expires_at");
+
+                    b.HasIndex("TenantId", "CookieHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_email_challenges_tenant_id_cookie_hash");
+
+                    b.HasIndex("TenantId", "EmailNormalized", "CreatedAt")
+                        .HasDatabaseName("ix_email_challenges_tenant_id_email_normalized_created_at");
+
+                    b.ToTable("email_challenges", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_email_challenges_attempts", "attempts >= 0 AND attempts <= 5");
+
+                            t.HasCheckConstraint("ck_email_challenges_code_hmac", "length(code_hmac) = 32");
+
+                            t.HasCheckConstraint("ck_email_challenges_name", "(purpose = 'sign_up') = (name IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_email_challenges_purpose", "purpose IN ('sign_up', 'reset')");
                         });
                 });
 
@@ -860,6 +948,15 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)")
                         .HasColumnName("email_normalized");
+
+                    b.Property<DateTimeOffset?>("EmailVerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("email_verified_at");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
 
                     b.Property<DateTimeOffset>("PasswordChangedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1048,6 +1145,60 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Heimdall.Infrastructure.Persistence.EmailOutboxRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("ProtectedValues")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("protected_values");
+
+                    b.Property<string>("Recipient")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("recipient");
+
+                    b.Property<int>("Template")
+                        .HasColumnType("integer")
+                        .HasColumnName("template");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_email_outbox");
+
+                    b.HasIndex("NextAttemptAt")
+                        .HasDatabaseName("ix_email_outbox_next_attempt_at");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_email_outbox_tenant_id");
+
+                    b.ToTable("email_outbox", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_email_outbox_attempts", "attempts >= 0");
+
+                            t.HasCheckConstraint("ck_email_outbox_template", "template BETWEEN 1 AND 5");
+                        });
+                });
+
             modelBuilder.Entity("Heimdall.Infrastructure.Persistence.LoginThrottleRecord", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -1222,6 +1373,16 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_token_families_users_user_id");
                 });
 
+            modelBuilder.Entity("Heimdall.Domain.Users.EmailChallenge", b =>
+                {
+                    b.HasOne("Heimdall.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_challenges_tenants_tenant_id");
+                });
+
             modelBuilder.Entity("Heimdall.Domain.Users.User", b =>
                 {
                     b.HasOne("Heimdall.Domain.Tenants.Tenant", null)
@@ -1279,6 +1440,16 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_dpop_proofs_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Heimdall.Infrastructure.Persistence.EmailOutboxRecord", b =>
+                {
+                    b.HasOne("Heimdall.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_outbox_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Heimdall.Infrastructure.Persistence.LoginThrottleRecord", b =>

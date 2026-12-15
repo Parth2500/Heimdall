@@ -22,6 +22,10 @@ public static class AuditEventTypes
     public const string LoginSucceeded = "login.succeeded";
     public const string LoginFailed = "login.failed";
     public const string SessionStarted = "session.started";
+    public const string RegistrationStarted = "registration.started";
+    public const string RegistrationCodeFailed = "registration.code_failed";
+    public const string RegistrationCompleted = "registration.completed";
+    public const string PasswordReset = "password.reset";
     public const string SessionReauthenticated = "session.reauthenticated";
     public const string AccountSelected = "account.selected";
     public const string SessionRevoked = "session.revoked";

@@ -19,7 +19,7 @@ namespace Heimdall.Api.Endpoints;
 internal static partial class UserInfoApiEndpoint
 {
     public static void Map(IEndpointRouteBuilder app) =>
-        app.MapMethods(UserInfoEndpoint.Path, [HttpMethods.Get, HttpMethods.Post], HandleAsync);
+        app.MapMethods(UserInfoEndpoint.Path, [HttpMethods.Get, HttpMethods.Post], HandleAsync).RequireRateLimiting(RateLimits.UserInfoPolicy);
 
     /// <summary>The algorithms that a DPoP proof may use (D25). The DPoP challenge names them.</summary>
     private static readonly string DpopChallenge = $"DPoP algs=\"{string.Join(' ', DpopAlgorithms.Supported)}\"";
@@ -73,7 +73,7 @@ internal static partial class UserInfoApiEndpoint
         var claims = result.Value;
         context.Response.StatusCode = StatusCodes.Status200OK;
         await context.Response.WriteAsJsonAsync(
-            new ClaimsBody(claims.Subject, claims.Email, claims.EmailVerified),
+            new ClaimsBody(claims.Subject, claims.Email, claims.EmailVerified, claims.Name),
             context.RequestAborted).ConfigureAwait(false);
     }
 
@@ -118,5 +118,6 @@ internal static partial class UserInfoApiEndpoint
     private sealed record ClaimsBody(
         [property: JsonPropertyName("sub")] string Subject,
         [property: JsonPropertyName("email"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Email,
-        [property: JsonPropertyName("email_verified"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? EmailVerified);
+        [property: JsonPropertyName("email_verified"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? EmailVerified,
+        [property: JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name);
 }

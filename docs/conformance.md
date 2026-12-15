@@ -6,6 +6,7 @@ This page records the results of the OpenID Foundation conformance suite against
 
 - Date of the run: 2026-10-28.
 - Run again on 2026-12-14 with the account picker and the two-step sign-in (#41): the config, basic, back-channel logout, RP-initiated logout, and `private_key_jwt` plans gave the same counts as the table below.
+- Not run again after registration (#28): the change adds `profile` to `scopes_supported`, `name` to `claims_supported`, and a real `email_verified` to `/userinfo`. Run the plans again before a release.
 - Suite: `gitlab.com/openid/conformance-suite`, commit `23353b36957d6466010de767c812d2c91ed37638`, run locally with Podman.
 - Heimdall: the development tenant `acme.localhost`, two static confidential clients (`conformance-1`, `conformance-2`) with `client_secret_basic`.
 - Patch: Heimdall requires PKCE `S256` from every client (D2). The suite's OpenID Connect modules send no PKCE, so a local patch adds it. The owner chose this on 2026-10-28.

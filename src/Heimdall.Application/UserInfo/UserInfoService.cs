@@ -20,9 +20,10 @@ public static class UserInfoEndpoint
 /// <param name="Subject">The <c>sub</c>. It equals the <c>sub</c> of the ID token.</param>
 /// <param name="Email">Released for the <c>email</c> scope.</param>
 /// <param name="EmailVerified">
-/// Released with <see cref="Email"/>. Always false: Heimdall has no email verification yet (threat model, out of scope).
+/// Released with <see cref="Email"/>. True when the user proved control of the address with a code (D62).
 /// </param>
-public sealed record UserInfoClaims(string Subject, string? Email, bool? EmailVerified);
+/// <param name="Name">Released for the <c>profile</c> scope, when the user gave a name at sign-up.</param>
+public sealed record UserInfoClaims(string Subject, string? Email, bool? EmailVerified, string? Name = null);
 
 /// <summary>The authentication scheme of the <c>Authorization</c> header.</summary>
 public enum TokenScheme
@@ -152,7 +153,12 @@ public sealed class UserInfoService
 
         // The server maps scopes to claims. A claim that no granted scope allows is never in the response.
         var releaseEmail = token.Scopes.Contains("email", StringComparer.Ordinal);
-        var claims = new UserInfoClaims(user.Id.ToString(), releaseEmail ? user.Email : null, releaseEmail ? false : null);
+        var releaseProfile = token.Scopes.Contains("profile", StringComparer.Ordinal);
+        var claims = new UserInfoClaims(
+            user.Id.ToString(),
+            releaseEmail ? user.Email : null,
+            releaseEmail ? user.EmailVerifiedAt is not null : null,
+            releaseProfile ? user.Name : null);
 
         // Claim values are not in the audit log. Only the scopes that released them are.
         await _audit.WriteAsync(

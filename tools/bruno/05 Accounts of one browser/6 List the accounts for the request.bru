@@ -1,0 +1,26 @@
+meta {
+  name: List the accounts for the request
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{issuer}}/session/v1/accounts?request_id={{requestId}}
+  body: none
+  auth: none
+}
+
+params:query {
+  request_id: {{requestId}}
+}
+
+docs {
+  With the request_id, the picker also learns the name of the app that asked, so it can say where the user signs in.
+}
+
+tests {
+  test("names the app that asked", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().client_name).to.be.a("string").and.not.equal("");
+  });
+}

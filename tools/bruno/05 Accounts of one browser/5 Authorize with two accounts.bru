@@ -1,0 +1,56 @@
+meta {
+  name: Authorize with two accounts
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{issuer}}/oauth/v1/authorize?response_type=code&client_id={{spaClientId}}&redirect_uri={{spaRedirectUri}}&scope=openid email&state={{state}}&nonce={{nonce}}&code_challenge={{codeChallenge}}&code_challenge_method=S256
+  body: none
+  auth: none
+}
+
+params:query {
+  response_type: code
+  client_id: {{spaClientId}}
+  redirect_uri: {{spaRedirectUri}}
+  scope: openid email
+  state: {{state}}
+  nonce: {{nonce}}
+  code_challenge: {{codeChallenge}}
+  code_challenge_method: S256
+}
+
+settings {
+  encodeUrl: true
+  followRedirects: false
+}
+
+docs {
+  Two accounts are signed in and the request names none (no id_token_hint, no login_hint), so Heimdall stores the
+  request and redirects to the account picker with a request_id (D52).
+}
+
+script:pre-request {
+  const CryptoJS = require("crypto-js");
+  const base64url = (words) => CryptoJS.enc.Base64.stringify(words).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const verifier = base64url(CryptoJS.lib.WordArray.random(32));
+  bru.setVar("codeVerifier", verifier);
+  bru.setVar("codeChallenge", base64url(CryptoJS.SHA256(verifier)));
+  bru.setVar("state", base64url(CryptoJS.lib.WordArray.random(16)));
+  bru.setVar("nonce", base64url(CryptoJS.lib.WordArray.random(16)));
+}
+
+script:post-response {
+  const location = res.getHeader("location") || "";
+  const match = location.match(/[?&]request_id=([^&]+)/);
+  bru.setVar("requestId", match ? decodeURIComponent(match[1]) : "");
+}
+
+tests {
+  test("redirects to the account picker with a request_id", function () {
+    expect(res.getStatus()).to.equal(302);
+    expect(res.getHeader("location")).to.contain("/select-account");
+    expect(bru.getVar("requestId")).to.not.equal("");
+  });
+}

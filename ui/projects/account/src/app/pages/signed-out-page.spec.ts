@@ -16,7 +16,7 @@ describe('SignedOutPage', () => {
   it('confirms a sign-out that just ran', async () => {
     const root = await render({ logout: 'done' });
 
-    expect(root.querySelector('h1')?.textContent).toBe('You are signed out');
+    expect(root.querySelector('h1')?.textContent).toBe('Account signed out');
     expect(text(root)).toContain('To use that account again, enter its password.');
   });
 

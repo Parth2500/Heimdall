@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Heimdall.Domain.Common;
 
 namespace Heimdall.Domain.Users;
@@ -8,7 +9,7 @@ public enum UserStatus
     Disabled,
 }
 
-public sealed class User
+public sealed partial class User
 {
     private User(
         Guid id,
@@ -49,6 +50,28 @@ public sealed class User
     /// <summary>Sessions created before this time are no longer valid.</summary>
     public DateTimeOffset PasswordChangedAt { get; private set; }
 
+    /// <summary>The display name from sign-up (D62), or null for a user that an operator created. At most <see cref="MaxNameLength"/> characters.</summary>
+    public string? Name { get; private set; }
+
+    /// <summary>When the user proved control of the address with a code (D62). Null when nobody proved it.</summary>
+    public DateTimeOffset? EmailVerifiedAt { get; private set; }
+
+    public const int MaxNameLength = 100;
+
+    /// <summary>
+    /// Accepts a plain address only: a dot-atom local part (at most 64 characters), an at sign, and a domain of letters,
+    /// digits, and hyphens. It refuses a display name, an angle bracket, a comma, a quote, a comment, and any space.
+    /// Heimdall sends the code to this exact text and stores it as the verified address (D57, D62). A looser check could
+    /// let the mail parser read a different recipient than the stored address ("Bob&lt;a@evil.example&gt;"). At most 254
+    /// characters (RFC 5321).
+    /// </summary>
+    /// <remarks>shortcut: no quoted local part and no non-ASCII address (RFC 6531). Add them when a user needs one.</remarks>
+    public static bool IsValidEmail(string? email) =>
+        email is { Length: <= 254 } && PlainAddress().IsMatch(email) && email.IndexOf('@', StringComparison.Ordinal) <= 64;
+
+    [GeneratedRegex(@"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    private static partial Regex PlainAddress();
+
     public static string NormalizeEmail(string email) => Guard.NotBlank(email, nameof(email)).ToLowerInvariant();
 
     public static User Create(Guid id, Guid tenantId, string email, string passwordHash, DateTimeOffset now)
@@ -57,8 +80,7 @@ public sealed class User
         Guard.NotEmpty(tenantId, nameof(tenantId));
 
         var trimmed = Guard.NotBlank(email, nameof(email));
-        var at = trimmed.IndexOf('@', StringComparison.Ordinal);
-        if (at <= 0 || at == trimmed.Length - 1 || trimmed.Any(char.IsWhiteSpace))
+        if (!IsValidEmail(trimmed))
         {
             throw new DomainException("The email address is not valid.");
         }
@@ -71,6 +93,30 @@ public sealed class User
             Guard.NotBlank(passwordHash, nameof(passwordHash)),
             UserStatus.Active,
             now);
+    }
+
+    /// <summary>
+    /// A user that signed up. Heimdall creates the row only after the code and the password are accepted, so the address
+    /// is already proven (D62).
+    /// </summary>
+    public static User Register(Guid id, Guid tenantId, string email, string passwordHash, string name, DateTimeOffset now)
+    {
+        var user = Create(id, tenantId, email, passwordHash, now);
+        user.Name = CheckName(name);
+        user.EmailVerifiedAt = now;
+        return user;
+    }
+
+    /// <summary>The name without surrounding space. It is not empty, has at most <see cref="MaxNameLength"/> characters, and has no control characters.</summary>
+    public static string CheckName(string? name)
+    {
+        var trimmed = Guard.NotBlank(name, nameof(name)).Trim();
+        if (trimmed.Length > MaxNameLength || trimmed.Any(char.IsControl))
+        {
+            throw new DomainException("The name is not valid.");
+        }
+
+        return trimmed;
     }
 
     public void ChangePassword(string newPasswordHash, DateTimeOffset now)

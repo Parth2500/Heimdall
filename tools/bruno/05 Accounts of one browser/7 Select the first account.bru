@@ -1,0 +1,33 @@
+meta {
+  name: Select the first account
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{issuer}}/session/v1/select
+  body: json
+  auth: none
+}
+
+headers {
+  X-XSRF-TOKEN: {{xsrf}}
+}
+
+body:json {
+  {
+    "request_id": "{{requestId}}",
+    "sid": "{{firstSid}}"
+  }
+}
+
+docs {
+  Records the account for the stored request. The sid must belong to a signed-in account of this browser.
+  The page then calls /oauth/v1/authorize/resume.
+}
+
+tests {
+  test("records the choice", function () {
+    expect(res.getStatus()).to.equal(204);
+  });
+}

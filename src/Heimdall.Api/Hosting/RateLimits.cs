@@ -28,8 +28,14 @@ public sealed class RateLimitOptions
     /// <summary>Sign-in attempts for each IP. Each attempt costs one Argon2id hash, success or failure.</summary>
     public RateLimit Login { get; set; } = new() { PermitLimit = 5 };
 
+    /// <summary>Sign-ups that one IP starts (D61). Each one can send an email, so the window is one hour.</summary>
+    public RateLimit Challenge { get; set; } = new() { PermitLimit = 10, Window = TimeSpan.FromHours(1) };
+
     /// <summary><c>/authorize</c> requests for each IP. Each one can store an authorization request.</summary>
     public RateLimit Authorize { get; set; } = new() { PermitLimit = 120 };
+
+    /// <summary><c>/userinfo</c> requests for each IP. A resource server or backend that calls for many users shares one IP.</summary>
+    public RateLimit UserInfo { get; set; } = new() { PermitLimit = 600 };
 
     /// <summary>Failed <c>/token</c> and <c>/revoke</c> requests for each IP. A backend's normal traffic does not count.</summary>
     public RateLimit ClientFailures { get; set; } = new() { PermitLimit = 60 };
@@ -40,7 +46,7 @@ public sealed class RateLimitOptions
     public IReadOnlyList<string> Validate()
     {
         var errors = new List<string>();
-        foreach (var (name, limit) in new[] { (nameof(Login), Login), (nameof(Authorize), Authorize), (nameof(ClientFailures), ClientFailures), (nameof(ClientIssuance), ClientIssuance) })
+        foreach (var (name, limit) in new[] { (nameof(Login), Login), (nameof(Authorize), Authorize), (nameof(Challenge), Challenge), (nameof(UserInfo), UserInfo), (nameof(ClientFailures), ClientFailures), (nameof(ClientIssuance), ClientIssuance) })
         {
             if (limit.PermitLimit < 1)
             {
@@ -59,13 +65,15 @@ public sealed class RateLimitOptions
 
 /// <summary>
 /// The limits that count only some requests, which the ASP.NET Core rate limiter middleware cannot do: failures for each
-/// IP at /token and /revoke, and successful issuances for each client. A check reads the counter without a change; a
+/// IP at /token and /revoke, successful issuances for each client, and sign-in attempts that passed the CSRF checks. A check reads the counter without a change; a
 /// record takes a permit. Two concurrent requests can pass one check together, so a limit can be exceeded by a few.
 /// </summary>
 internal sealed class ClientRateLimiter : IDisposable
 {
     private readonly PartitionedRateLimiter<string> _failures;
     private readonly PartitionedRateLimiter<string> _issuance;
+    private readonly PartitionedRateLimiter<string> _login;
+    private readonly PartitionedRateLimiter<string> _challenge;
     private readonly RateLimitOptions _options;
 
     public ClientRateLimiter(IOptions<RateLimitOptions> options)
@@ -73,6 +81,31 @@ internal sealed class ClientRateLimiter : IDisposable
         _options = options.Value;
         _failures = Create(_options.ClientFailures);
         _issuance = Create(_options.ClientIssuance);
+        _login = Create(_options.Login);
+        _challenge = Create(_options.Challenge);
+    }
+
+    /// <summary>
+    /// Takes one sign-in permit for this IP. Call it after the Origin, content-type, size, and antiforgery checks and
+    /// before the password hash. A request that those checks refuse takes no permit, so a page on another site cannot
+    /// use up the permits of a visitor (#137).
+    /// </summary>
+    public bool TryAcquireLogin(HttpContext context, out TimeSpan retryAfter)
+    {
+        using var lease = _login.AttemptAcquire(RateLimits.IpKey(context));
+        retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : _options.Login.Window;
+        return lease.IsAcquired;
+    }
+
+    /// <summary>
+    /// Takes one permit for a sign-up that this IP starts (D61). Call it after the CSRF checks, as for sign-in, so a
+    /// refused cross-site request takes none.
+    /// </summary>
+    public bool TryAcquireChallenge(HttpContext context, out TimeSpan retryAfter)
+    {
+        using var lease = _challenge.AttemptAcquire(RateLimits.IpKey(context));
+        retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : _options.Challenge.Window;
+        return lease.IsAcquired;
     }
 
     /// <summary>True when this IP has used its failure budget. Check it first, before any database work.</summary>
@@ -95,6 +128,8 @@ internal sealed class ClientRateLimiter : IDisposable
     {
         _failures.Dispose();
         _issuance.Dispose();
+        _login.Dispose();
+        _challenge.Dispose();
     }
 
     private static string ClientKey(Guid tenantId, string clientId) => tenantId.ToString("N") + ":" + clientId;
@@ -109,8 +144,8 @@ internal sealed class ClientRateLimiter : IDisposable
 /// <summary>Registration and shared parts of the rate limits.</summary>
 internal static class RateLimits
 {
-    public const string LoginPolicy = "login";
     public const string AuthorizePolicy = "authorize";
+    public const string UserInfoPolicy = "userinfo";
 
     public static IServiceCollection AddHeimdallRateLimits(this IServiceCollection services, IConfiguration configuration)
     {
@@ -123,13 +158,13 @@ internal static class RateLimits
         services.AddRateLimiter(_ => { });
         services.AddOptions<RateLimiterOptions>().Configure<IOptions<RateLimitOptions>>((limiter, limits) =>
         {
-            limiter.AddPolicy(LoginPolicy, context => RateLimitPartition.GetSlidingWindowLimiter(IpKey(context), _ => SlidingWindow(limits.Value.Login)));
             limiter.AddPolicy(AuthorizePolicy, context => RateLimitPartition.GetSlidingWindowLimiter(IpKey(context), _ => SlidingWindow(limits.Value.Authorize)));
+            limiter.AddPolicy(UserInfoPolicy, context => RateLimitPartition.GetSlidingWindowLimiter(IpKey(context), _ => SlidingWindow(limits.Value.UserInfo)));
             limiter.OnRejected = (rejected, cancellationToken) =>
             {
                 // A sliding window gives no retry time. The endpoint's own window is the longest wait, so it is safe.
                 var policy = rejected.HttpContext.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
-                var window = policy == LoginPolicy ? limits.Value.Login.Window : limits.Value.Authorize.Window;
+                var window = policy == UserInfoPolicy ? limits.Value.UserInfo.Window : limits.Value.Authorize.Window;
                 var retryAfter = rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : window;
                 return new ValueTask(WriteRejectedAsync(rejected.HttpContext, retryAfter));
             };

@@ -49,6 +49,10 @@ public sealed class HeimdallDbContext : DbContext
 
     public DbSet<BackchannelLogoutRecord> BackchannelLogouts => Set<BackchannelLogoutRecord>();
 
+    public DbSet<EmailOutboxRecord> EmailOutbox => Set<EmailOutboxRecord>();
+
+    public DbSet<EmailChallenge> EmailChallenges => Set<EmailChallenge>();
+
     // EF Core reads this property for each query, so the filter uses the tenant of this context instance.
     private Guid? CurrentTenantId => _scope.TenantId;
 
@@ -71,5 +75,7 @@ public sealed class HeimdallDbContext : DbContext
         modelBuilder.Entity<DpopProofRecord>().HasQueryFilter(r => r.TenantId == CurrentTenantId);
         modelBuilder.Entity<ClientAssertionRecord>().HasQueryFilter(r => r.TenantId == CurrentTenantId);
         modelBuilder.Entity<BackchannelLogoutRecord>().HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        modelBuilder.Entity<EmailOutboxRecord>().HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        modelBuilder.Entity<EmailChallenge>().HasQueryFilter(c => c.TenantId == CurrentTenantId);
     }
 }

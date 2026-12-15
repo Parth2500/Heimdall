@@ -2,7 +2,12 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { CardState, HdIcon } from 'ui-kit';
 import { Account, SessionApi } from '../session/session-api';
-import { BrowserNavigation, isSafeDestination, logoutRequestOrNull } from '../session/flow';
+import {
+  BrowserNavigation,
+  isSafeDestination,
+  logoutRequestOrNull,
+  requestIdOrNull,
+} from '../session/flow';
 import { PageFrame } from './page-frame';
 
 /**
@@ -69,7 +74,13 @@ import { PageFrame } from './page-frame';
           {{ allLabel() }}
         </button>
       </div>
-      <p class="hd-small hd-muted">To stay signed in, close this tab.</p>
+      @if (pickerPath) {
+        <p class="hd-small">
+          <a class="hd-link" [href]="pickerPath">Back to choosing an account</a>
+        </p>
+      } @else {
+        <p class="hd-small hd-muted">To stay signed in, close this tab.</p>
+      }
     </acct-page>
   `,
 })
@@ -81,6 +92,17 @@ export class LogoutPage {
   protected readonly logoutRequest = logoutRequestOrNull(
     inject(ActivatedRoute).snapshot.queryParamMap.get('logout_request'),
   );
+
+  /**
+   * The sign-in in progress, when the account picker sent the user here (#140). It only chooses where the page
+   * goes next. A sign-out that an app asked for (logout_request) goes where Heimdall says.
+   */
+  protected readonly requestId = this.logoutRequest
+    ? null
+    : requestIdOrNull(inject(ActivatedRoute).snapshot.queryParamMap.get('request_id'));
+  protected readonly pickerPath = this.requestId
+    ? `/account/select-account?request_id=${this.requestId}`
+    : null;
 
   protected readonly busy = signal(false);
   protected readonly problem = signal(false);
@@ -125,8 +147,10 @@ export class LogoutPage {
         return;
       }
       this.done.set(true);
+      // The picker lists the signed-out accounts, so the user can sign in again without losing the request.
       this.navigation.assign(
-        isSafeDestination(result?.redirect_to) ? result.redirect_to : '/account/signed-out',
+        this.pickerPath ??
+          (isSafeDestination(result?.redirect_to) ? result.redirect_to : '/account/signed-out'),
       );
     } catch {
       this.busy.set(false);

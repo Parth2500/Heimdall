@@ -22,6 +22,9 @@ The database enforces the most important rules a second time (unique indexes, ch
 | `TenantSettings` | All lifetimes are positive. An idle timeout is not longer than its absolute lifetime. `Default` holds the platform defaults. | D15, "Limits and lifetimes" |
 | `LoginThrottle` | The first failures of an account from one source cost nothing (5 by default). After that, the wait doubles with each failure, from 1 second up to a maximum (15 minutes by default). It never locks. | Login, Spoofing and Denial of service |
 | `User` | The email is normalized to lowercase for the unique lookup. The domain holds only an Argon2id hash. A password change sets `PasswordChangedAt`, which ends older sessions. A hash upgrade (same password, stronger Argon2id parameters) does not change `PasswordChangedAt`. | D3, D14 |
+| `User.Register` | A sign-up user has a name (1 to 100 characters, no control characters) and `EmailVerifiedAt` set to now. `User.Create` leaves both null. | D62 |
+| `EmailChallenge` | A challenge lasts 10 minutes and allows 5 attempts. A sign-up challenge needs a name. A reset challenge has none. The code HMAC has 32 bytes. | D57, D58 |
+| `Tenant.RegistrationOpen` | Default true. `SetRegistration` closes or opens sign-up. | D63 |
 
 ## Clients
 

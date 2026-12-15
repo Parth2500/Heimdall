@@ -28,6 +28,7 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         builder.Property(t => t.Name).HasMaxLength(200).IsRequired();
         builder.Property(t => t.Status).HasConversion(new SnakeCaseEnumConverter<TenantStatus>()).HasMaxLength(32);
         builder.Property(t => t.CreatedAt);
+        builder.Property(t => t.RegistrationOpen).HasDefaultValue(true);
 
         // A complex property, not an owned entity: EF Core tracks an owned entity by reference,
         // so tenants that share TenantSettings.Default in one SaveChanges would lose their values.

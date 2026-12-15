@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionApi, SessionApiError } from '../session/session-api';
 import { BrowserNavigation } from '../session/flow';
-import { fakeNavigation, routeWith, text } from '../testing';
+import { REQUEST_ID, fakeNavigation, routeWith, text } from '../testing';
 import { LogoutPage } from './logout-page';
 
 async function render(
@@ -106,6 +106,35 @@ describe('LogoutPage', () => {
     await fixture.whenStable();
 
     expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns to the account picker with the request after a sign-out from the picker (#140)', async () => {
+    const logout = vi.fn().mockResolvedValue({ redirect_to: '/account/signed-out?logout=done' });
+    const { fixture, root, navigation } = await render({ logout }, { request_id: REQUEST_ID });
+    expect(root.querySelector<HTMLAnchorElement>('a.hd-link')?.getAttribute('href')).toBe(
+      `/account/select-account?request_id=${REQUEST_ID}`,
+    );
+
+    signOutButton(root).click();
+    await fixture.whenStable();
+
+    expect(navigation.assign).toHaveBeenCalledWith(
+      `/account/select-account?request_id=${REQUEST_ID}`,
+    );
+  });
+
+  it('ignores a request_id when an app asked for the sign-out', async () => {
+    const logout = vi.fn().mockResolvedValue({ redirect_to: 'https://app.example.com/bye' });
+    const { fixture, root, navigation } = await render(
+      { logout },
+      { logout_request: 'CfDJ8sealed_value-1', request_id: REQUEST_ID },
+    );
+    expect(root.querySelector('a.hd-link')).toBeNull();
+
+    signOutButton(root).click();
+    await fixture.whenStable();
+
+    expect(navigation.assign).toHaveBeenCalledWith('https://app.example.com/bye');
   });
 
   const two = () =>

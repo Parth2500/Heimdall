@@ -6,7 +6,7 @@ namespace Heimdall.Application.Users;
 /// D14 (NIST SP 800-63B): at least 12 and at most 128 characters, and no composition rules. Length counts
 /// characters as a user sees them (text elements), so an emoji or an accented letter counts once.
 /// </summary>
-/// <remarks>The breached-password check of D14 is not built yet. It belongs with registration and password change.</remarks>
+/// <remarks>The breached-password check of D14 is <see cref="IBreachedPasswordCheck"/>. It needs the network, so it is separate.</remarks>
 public static class PasswordPolicy
 {
     public const int MinLength = 12;

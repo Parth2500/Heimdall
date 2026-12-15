@@ -28,6 +28,18 @@ public sealed class PurgeOptions
     /// </summary>
     public TimeSpan BackchannelLogoutRetention { get; set; } = TimeSpan.FromDays(1);
 
+    /// <summary>
+    /// How long an unsent email may stay in the outbox (D60). A code in it works for 10 minutes, so an older email is of
+    /// no use. The row holds the code, so it must not stay long. The delivery job deletes each row after its last retry.
+    /// </summary>
+    public TimeSpan EmailRetention { get; set; } = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// How long an email challenge stays after its expiry. The mail limits of one address count the challenges of the last
+    /// day (D61), and a challenge expires 10 minutes after it starts, so 24 hours keeps them all.
+    /// </summary>
+    public TimeSpan ChallengeRetention { get; set; } = TimeSpan.FromHours(24);
+
     /// <summary>Checks the values. Call it at startup, so a bad configuration stops the server.</summary>
     public IReadOnlyList<string> Validate()
     {
@@ -49,6 +61,8 @@ public sealed class PurgeOptions
             (nameof(CodeRetention), CodeRetention),
             (nameof(SessionRetention), SessionRetention),
             (nameof(BackchannelLogoutRetention), BackchannelLogoutRetention),
+            (nameof(EmailRetention), EmailRetention),
+            (nameof(ChallengeRetention), ChallengeRetention),
         })
         {
             if (value <= TimeSpan.Zero)

@@ -12,6 +12,10 @@ Each term has one meaning in this document. Do not use a synonym.
 |---|---|
 | Heimdall | This identity provider. It is also the issuer. |
 | Tenant | An isolated domain with its own users, clients, keys, and settings. One Heimdall installation can host many tenants. |
+| Email challenge | One stored attempt to prove control of an email address. It has a purpose (sign-up or reset), a code hash, an expiry, and an attempt count (D57, D58). |
+| Code | Six random digits that Heimdall sends by email (D57). |
+| Challenge cookie | A `__Host-` cookie with a random secret. It binds an email challenge to the browser that started it (D58). |
+| Outbox | A table of emails that wait for delivery (D60). |
 | Client | An application that asks Heimdall for tokens. A client belongs to exactly one tenant. |
 | Public client | A client that cannot keep a secret (single-page app, mobile app). |
 | Confidential client | A client that can keep a secret (server application). |
@@ -269,6 +273,17 @@ Context, as of 2026-12-05:
 | ID | Decision | Reason |
 |---|---|---|
 | D56 | Heimdall keeps its classical signature algorithms (D8, D25, D34, D48) for now. `ML-DSA-65` (RFC 9964) is the planned post-quantum algorithm for Heimdall's own tokens. A client chooses it, and `RS256` stays the default (open item). Heimdall keeps algorithm agility: each signing key stores its algorithm, each token names its `kid`, and each list of accepted algorithms is in one place in the code. Every TLS endpoint in front of a client offers hybrid post-quantum key exchange (`X25519MLKEM768`): Kestrel on Linux with OpenSSL 3.5 or later, and the reverse proxy when there is one. | A token with an algorithm that no client can verify breaks every client. The quantum risk to a signature exists only after a quantum computer exists, and Heimdall's tokens live for minutes. The risk to key exchange exists today, because an attacker can record traffic now and decrypt it later. `ML-DSA-65` keeps an access token near 5 KB, under the common 8 KB header limit. `ML-DSA-87` would be near 7 KB. This is below CIRG's advice to choose the highest security level. The owner accepts that, because a larger level breaks clients. |
+| D57 | The user enters a six-digit code from the email. The email has no link. A code works once, for 10 minutes, and for 5 attempts. (R1) | A link scanner can open a link, but it cannot use a code. The attempt limit keeps the chance of a guess at 5 in 1,000,000 for each challenge. |
+| D58 | A challenge works only with its challenge cookie. The server stores an HMAC of the code and a hash of the cookie secret. The HMAC key comes from configuration or a secret store, never from the database. (R2) | A code has only 1,000,000 values, so a plain hash does not protect it after a database leak. An attacker who knows a code needs the browser too. |
+| D59 | Sign-up and reset give the same answer for every address. A known address at sign-up gets a "you already have an account" email with no code. An unknown or disabled account at reset gets a "no account can be reset" email with no code. (R3) | An answer about the account is an enumeration oracle (D5). |
+| D60 | A request only writes to the outbox. A background job sends the email. (R4) | The response time does not show if the account exists. A slow mail server does not block a request. |
+| D61 | One address gets at most 1 email each minute, 3 each hour, and 10 each day, counted by normalized address. Over the limit, the answer is the same and Heimdall sends nothing. One IP can start 10 challenges each hour, then gets 429. The values are configuration. (R5) | Heimdall must not flood a mailbox. A visible refusal for one address would show facts about an account. The IP refusal is about the network only. |
+| D62 | Heimdall creates the user row only after the code and the password are accepted. A correct code sets `email_verified_at`. (R6) | An unproven address creates no account, so nobody can reserve the address of another person. |
+| D63 | Sign-up is open by default. The tenant setting `registration` closes it. A closed tenant shows no sign-up link and refuses the endpoints. (R7) | DR-015, decision 2. |
+| D64 | Sign-up and reset start only from a stored authorization request, as sign-in does (U4). (R8) | No return URL comes from the browser. |
+| D65 | A reset ends every session of the user, revokes every token family, and queues the back-channel logouts, in one transaction. There is no checkbox to keep them. (R9) | A person resets a password when someone else may have it. This removes the checkbox of the `Reset-Password` mockup. |
+| D66 | Heimdall sends a security email after each password change. (R10) | The owner of the account learns of a takeover. |
+| D67 | The password step refuses a breached password (D14). Heimdall uses the Have I Been Pwned range API with `Add-Padding`, and sends 5 characters of a SHA-1 hash. If the API does not answer, the password step fails and asks the user to try again. Sign-in does not call the API. Email goes by SMTP with MailKit. In Development, Heimdall writes each email to a file. (R11, questions 1 and 2) | The range API sends no password. A local list is small or large, and both get old. |
 
 | STRIDE | Threat | Mitigation |
 |---|---|---|
@@ -453,11 +468,12 @@ Additional decisions for this boundary:
 | Information disclosure | The consent page shows client data that an attacker controls, such as the client name. | Heimdall encodes the name. An admin approves the client registration (see `/authorize`). Heimdall shows the registered redirect URI host. |
 | **Denial of service** | An attacker sends failed logins on purpose to lock out a victim. | Heimdall throttles. It does not lock. The throttle is for each account and source, so the attacker's failures slow only the attacker's source. The real user at another address can still sign in. A distributed attacker with many addresses gets a separate wait at each one, and the IP rate limit still applies to each. |
 | Denial of service | Argon2id costs much CPU and memory. An attacker sends many login requests. | Rate limit for each IP before the hash runs. A limit on the number of concurrent hash operations. |
+| Denial of service | A page on another site posts to the login API again and again, to use up the sign-in permits of a visitor. | A permit counts only after the Origin, content-type, size, and antiforgery checks. Heimdall refuses a cross-site request before the limit, so it takes no permit. The limit still runs before the hash (#137). |
 | **Elevation of privilege** | A session stays valid after a password change or account disable. | Heimdall ends all sessions of the user on password change and on disable. It checks the user status on each `/authorize` request. |
 | Elevation of privilege | Logout CSRF: an attacker's page ends the victim's session. | Logout needs a POST with an anti-forgery token. RP-initiated logout ends a session without a click only with a valid ID token of this session (D31). |
 | Elevation of privilege | A session never ends. | The session has an idle timeout and an absolute lifetime. Neither one extends the other. |
 
-Out of scope for now: registration, email verification, password reset, and account recovery. Each one needs its own table. They are the most common route to account takeover, so add them before any public deployment.
+Registration, email verification, and password reset are in scope since 2026-12-15 (D57 to D67, DR-017). They are the most common route to account takeover, so build them before any public deployment. Account recovery without the mailbox is out of scope until the admin portal (#32) or a second factor (#31).
 
 ## Tenants and client configuration
 
@@ -548,14 +564,15 @@ Platform limits (D16). A tenant or client value must be inside these ranges. The
 | Retention of an ended session | 7 days | For an investigation. |
 | Rate limit, `/token` and `/revoke` failures | 60 each minute for each IP | Only failed requests count. An IP that reaches the limit gets 429 before any database work, also with the right secret. A backend's normal traffic from one IP never reaches it. |
 | Rate limit, `/token` issuance | 300 each minute for each authenticated client | Only the client's own successful issuances count. A caller with a wrong secret cannot use up another client's budget. |
-| Rate limit, login | 5 attempts each minute for each IP | Each attempt costs one Argon2id hash, so successes count too. The sign-in throttle for each account is a separate control. |
+| Rate limit, login | 5 attempts each minute for each IP | Each attempt costs one Argon2id hash, so successes count too. A request that the CSRF checks refuse takes no permit. The sign-in throttle for each account is a separate control. |
 | Sign-in throttle for each account and source | 5 free failures, then 1 s doubling to 15 minutes | Configuration: `Heimdall:LoginThrottle`. A source with no failure for 24 hours starts again at zero. |
 | Rate limit, `/authorize` | 120 requests each minute for each IP | Each request can store an authorization request. |
+| Rate limit, `/userinfo` | 600 requests each minute for each IP | A backend that calls for many users shares one IP, so the limit is high. A limit for each subject is not built yet (#136). |
 
 Decision (2026-10-19): the counters are in memory on each server. With N servers, a caller gets up to N times each limit. This still caps the CPU and database load of each server, which is the purpose. An IPv6 address counts as its /64 network. A refused request gets 429, `Retry-After`, and the error `temporarily_unavailable`. The values are in configuration (`Heimdall:RateLimits`). A shared IP address (for example, an office) can reach the login limit. Review the values with k6 results in Phase 4.
 
 ## Open items
 
-- Choose the breached-password list for D14: a local list or the Have I Been Pwned range API (k-anonymity). Build it with registration and password change. See the [registration design note](registration-design.md) (proposed).
-- Add tables for registration, email verification, password reset, and account recovery. See the [registration design note](registration-design.md) (proposed).
+- Choose the breached-password list for D14: a local list or the Have I Been Pwned range API (k-anonymity). Build it with registration and password change. See the [registration design note](registration-design.md) (approved, DR-017).
+- Add tables for registration, email verification, password reset, and account recovery. See the [registration design note](registration-design.md) (approved, DR-017).
 - Post-quantum signatures (D56): add `ML-DSA-65` (RFC 9964) for access tokens, ID tokens, and logout tokens, as a choice for each client. `RS256` stays the default. Each tenant then has one active key for each algorithm. Decide: how a client chooses (`id_token_signed_response_alg` and a setting for access tokens), and pure ML-DSA now or a composite when its draft is an RFC. .NET's `MLDsa` is experimental: wait, or record the risk. The change to D8 and D17 ("`RS256` only") needs a decision record. Do this after the account features (DR-015). The owner reviews D56 and the security level (`ML-DSA-65` against CIRG's advice) again before this work starts. DPoP proofs from browsers stay classical until WebCrypto has ML-DSA.

@@ -328,6 +328,7 @@ public sealed class SessionEndpointTests
         Assert.Equal([(Email, "signed_in"), ("bob@example.com", "signed_in")], rows.Select(r => (r.Email, r.State)));
         Assert.Equal((await SessionsAsync(api, tenant)).Select(s => s.Sid), rows.Select(r => r.Sid));
         Assert.True(accounts.GetProperty("can_add").GetBoolean());
+        Assert.True(accounts.GetProperty("can_register").GetBoolean());
         Assert.False(accounts.TryGetProperty("client_name", out var _));
 
         // The page gets the public sid, never a session ID of the cookie.

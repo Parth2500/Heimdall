@@ -1,0 +1,34 @@
+meta {
+  name: List the accounts
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{issuer}}/session/v1/accounts
+  body: none
+  auth: none
+}
+
+docs {
+  The account picker reads this list. Each account has a public sid, not the session ID. Heimdall sends no CORS
+  headers, so no other site can read the list.
+}
+
+script:post-response {
+  const accounts = res.getBody().accounts || [];
+  const sidOf = (email) => (accounts.find((a) => a.email === email) || {}).sid || "";
+  bru.setVar("firstSid", sidOf(bru.getEnvVar("userEmail")));
+  bru.setVar("secondSid", sidOf(bru.getEnvVar("secondUserEmail")));
+}
+
+tests {
+  test("lists both users as signed in", function () {
+    expect(res.getStatus()).to.equal(200);
+    const byEmail = Object.fromEntries(res.getBody().accounts.map((a) => [a.email, a.state]));
+    expect(byEmail[bru.getEnvVar("userEmail")]).to.equal("signed_in");
+    expect(byEmail[bru.getEnvVar("secondUserEmail")]).to.equal("signed_in");
+    expect(bru.getVar("firstSid")).to.not.equal("");
+    expect(bru.getVar("secondSid")).to.not.equal("");
+  });
+}
