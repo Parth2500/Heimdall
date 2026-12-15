@@ -11,6 +11,24 @@ export interface ConsentPrompt {
   readonly client_name: string;
   readonly scopes: readonly string[];
   readonly redirect_host: string;
+  /** The requested scopes that an earlier approval covers (D69). Empty for a first request. */
+  readonly already_allowed: readonly string[];
+}
+
+/** One app that a signed-in account allowed (D74). */
+export interface AllowedApp {
+  readonly client_id: string;
+  readonly client_name: string;
+  readonly scopes: readonly string[];
+  /** Unix seconds. */
+  readonly granted_at: number;
+}
+
+/** The allowed apps of one signed-in account of this browser. */
+export interface AccountApps {
+  readonly sid: string;
+  readonly email: string;
+  readonly apps: readonly AllowedApp[];
 }
 
 /** One account of this browser. */
@@ -113,6 +131,20 @@ export class SessionApi {
   /** Removes one signed-out account from this browser. */
   forget(sid: string): Promise<void> {
     return this.call(this.http.post<void>(`${SESSION_API}/forget`, { sid }));
+  }
+
+  /** The apps of each signed-in account of this browser (D73, D74). */
+  consents(): Promise<{ readonly accounts: readonly AccountApps[] }> {
+    return this.call(
+      this.http.get<{ readonly accounts: readonly AccountApps[] }>(`${SESSION_API}/consents`),
+    );
+  }
+
+  /** Removes the access of one app for one signed-in account. It ends the tokens of that app (D71). */
+  removeApp(sid: string, clientId: string): Promise<void> {
+    return this.call(
+      this.http.post<void>(`${SESSION_API}/consents/revoke`, { sid, client_id: clientId }),
+    );
   }
 
   consentPrompt(requestId: string): Promise<ConsentPrompt> {

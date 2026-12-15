@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { AppsPage } from './pages/apps-page';
 import { ChallengePage } from './pages/challenge-page';
 import { ConsentPage } from './pages/consent-page';
 import { ErrorPage } from './pages/error-page';
@@ -24,6 +25,7 @@ export const routes: Routes = [
   },
   { path: 'select-account', component: SelectAccountPage, title: 'Choose an account · Heimdall' },
   { path: 'consent', component: ConsentPage, title: 'Allow access · Heimdall' },
+  { path: 'apps', component: AppsPage, title: 'Apps with access · Heimdall' },
   { path: 'error', component: ErrorPage, title: 'Sign-in error · Heimdall' },
   { path: 'logout', component: LogoutPage, title: 'Sign out · Heimdall' },
   { path: 'signed-out', component: SignedOutPage, title: 'Heimdall' },
