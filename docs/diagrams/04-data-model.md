@@ -125,7 +125,8 @@ erDiagram
         uuid id PK
         uuid user_id FK
         uuid client_pk FK
-        text scope
+        text_array scopes
+        timestamptz granted_at
         timestamptz revoked_at
     }
     signing_keys {

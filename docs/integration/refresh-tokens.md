@@ -80,7 +80,7 @@ For the strongest protection in a browser app, use a backend-for-frontend (BFF).
 
 | Response | Meaning | Action |
 |---|---|---|
-| `400` `invalid_grant` | The token is unknown, expired, used, or revoked. Or the user is disabled. | Delete the token. Sign the user in again. |
+| `400` `invalid_grant` | The token is unknown, expired, used, or revoked. Or the user is disabled, or the user removed your app. | Delete the token. Sign the user in again. |
 | `400` `invalid_scope` | You asked for a scope wider than the grant. | Fix the request. The token is still usable. |
 | `401` `invalid_client` | Client authentication failed. | Check the client ID and secret. |
 | `429` | Rate limit. | Wait for `Retry-After` seconds. |

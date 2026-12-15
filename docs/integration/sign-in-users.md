@@ -86,6 +86,10 @@ Host: acme.example.com
 
 Heimdall shows its own login page. If your client has consent turned on, Heimdall then shows a consent page. Your app never sees the user's password.
 
+If your client has consent turned on, the user decides once. Heimdall stores the approval for this user and your client. A later request with the same scopes, or fewer, shows no consent page. A request with more scopes shows the page, with the new scopes first. `prompt=consent` always shows the page.
+
+The user can remove your app at `/account/apps`. Then the refresh tokens and access tokens of your app stop working at once. The next request shows the consent page again. A refresh after a removal returns `invalid_grant`. Treat it as a sign-out of your app.
+
 If the user already has a valid Heimdall session, Heimdall skips the login page. The user goes straight back to your app.
 
 ### When Heimdall does not redirect back
