@@ -142,7 +142,7 @@ You need Docker for PostgreSQL.
 
 ## Browser tests
 
-The browser tests sign in, consent, refresh, and sign out in a browser, against Heimdall and the demo SPA. CI runs them on each pull request that changes `src`, `tests`, or `ui`. They need Docker, and ports 7200 and 4300 must be free.
+The browser tests sign in, consent, refresh, and sign out in a browser, against Heimdall and the demo SPA. They also check the account pages for WCAG 2.2 AA violations (axe-core) in both themes. CI runs them on each pull request that changes `src`, `tests`, or `ui`. They need Docker, and ports 7200 and 4300 must be free.
 
 1. Build the account pages and the demo SPA:
    ```
