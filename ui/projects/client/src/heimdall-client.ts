@@ -49,6 +49,9 @@ export class InteractionRequiredError extends Error {
   }
 }
 
+/** After a failed renewal, the client sends no other request for this time. */
+const RETRY_AFTER_MS = 30_000;
+
 /** The keys that sign the ID tokens of a tenant. */
 export type IdTokenKeys = Parameters<typeof jwtVerify>[1];
 
@@ -134,6 +137,7 @@ async function createManager(config: HeimdallConfig): Promise<UserManager> {
 export class HeimdallClient {
   private manager?: Promise<UserManager>;
   private renewal?: Promise<User>;
+  private failure?: { readonly error: unknown; readonly until: number };
   private readonly listeners: ((tokens: HeimdallTokens) => void)[] = [];
 
   constructor(
@@ -166,13 +170,14 @@ export class HeimdallClient {
   async handleRedirect(
     url: string = window.location.href,
   ): Promise<HeimdallAccount | 'popup' | null> {
+    // Sets up the key store now, so that a later click waits less before its popup opens.
+    const manager = await this.ready();
     const at = new URL(url);
     const answer =
       at.searchParams.has('state') && (at.searchParams.has('code') || at.searchParams.has('error'));
     if (!answer || at.origin + at.pathname !== new URL(this.config.redirectUri).href) {
       return null;
     }
-    const manager = await this.ready();
     if (window.opener && window.name === POPUP_NAME) {
       await manager.signinPopupCallback(url);
       return 'popup';
@@ -198,6 +203,13 @@ export class HeimdallClient {
     // Without a refresh token, the library would try an iframe.
     if (!user.refresh_token) {
       throw new InteractionRequiredError();
+    }
+    // Heimdall is down or limits the rate. A caller with a timer must not add to that.
+    if (!options.forceRefresh && this.failure && Date.now() < this.failure.until) {
+      if ((user.expires_in ?? 0) > 0) {
+        return user.access_token;
+      }
+      throw this.failure.error;
     }
     return (await this.renew(manager)).access_token;
   }
@@ -293,13 +305,16 @@ export class HeimdallClient {
 
   private async refresh(manager: UserManager): Promise<User> {
     try {
-      return this.announce((await manager.signinSilent()) ?? undefined);
+      const user = this.announce((await manager.signinSilent()) ?? undefined);
+      this.failure = undefined;
+      return user;
     } catch (error) {
       // Only invalid_grant ends the session. A network error or 429 leaves the token unused.
       if (error instanceof ErrorResponse && error.error === 'invalid_grant') {
         await manager.removeUser();
         throw new InteractionRequiredError();
       }
+      this.failure = { error, until: Date.now() + RETRY_AFTER_MS };
       throw error;
     }
   }
