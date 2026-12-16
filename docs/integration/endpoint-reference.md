@@ -50,7 +50,7 @@ Returns the discovery document (OpenID Connect Discovery 1.0). It lists only wha
   "pushed_authorization_request_endpoint": "https://acme.example.com/oauth/v1/par",
   "require_pushed_authorization_requests": false,
   "scopes_supported": ["openid", "profile", "email", "offline_access"],
-  "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "sid", "name", "email", "email_verified"]
+  "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "amr", "nonce", "sid", "name", "email", "email_verified"]
 }
 ```
 

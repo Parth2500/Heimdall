@@ -219,7 +219,7 @@ Your library must check these items. Do not skip any of them.
 | `nonce` | Equals the `nonce` that you stored for this sign-in. |
 | `auth_time` | If you sent `max_age`, it is recent enough. |
 
-The ID token has these claims: `iss`, `sub`, `aud`, `iat`, `exp`, `auth_time`, and `nonce` (if you sent one). It has no `email` claim. Get the email address from [`/userinfo`](endpoint-reference.md#get-or-post-oauthv1userinfo).
+The ID token has these claims: `iss`, `sub`, `aud`, `iat`, `exp`, `auth_time`, `amr`, `sid`, and `nonce` (if you sent one). `amr` is `["pwd"]` for a password sign-in and `["pop","mfa"]` for a passkey sign-in (RFC 8176). It has no `email` claim. Get the email address from [`/userinfo`](endpoint-reference.md#get-or-post-oauthv1userinfo).
 
 ## Step 7: Start your own session
 

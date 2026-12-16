@@ -29,6 +29,9 @@ internal sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
         builder.Property(s => s.CreatedAt);
         builder.Property(s => s.LastSeenAt);
         builder.Property(s => s.AuthTime);
+
+        // D89. The database default keeps inserts of an older server valid during a rolling update.
+        builder.Property(s => s.Method).HasConversion(new SnakeCaseEnumConverter<SignInMethod>()).HasMaxLength(16).HasDefaultValueSql("'password'");
         builder.Property(s => s.AbsoluteExpiresAt);
         builder.Property(s => s.RevokedAt);
 

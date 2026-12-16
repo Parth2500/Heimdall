@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Heimdall.Api.Hosting;
 using Heimdall.Application.Passkeys;
+using Heimdall.Infrastructure.Telemetry;
 using Microsoft.AspNetCore.Antiforgery;
 
 namespace Heimdall.Api.Endpoints;
@@ -29,6 +30,78 @@ internal static partial class SessionEndpoints
             .Produces<ErrorBody>(StatusCodes.Status409Conflict)
             .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType)
             .Produces(StatusCodes.Status429TooManyRequests);
+        group.MapPost("/passkey-login/options", PasskeyLoginOptionsAsync)
+            .WithSummary("Starts a passkey sign-in. The answer names no account and no credential (D83).")
+            .Accepts<PasskeyLoginOptionsBody>("application/json")
+            .Produces<PasskeyChallengeBody>()
+            .Produces<ErrorBody>(StatusCodes.Status403Forbidden)
+            .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType)
+            .Produces(StatusCodes.Status429TooManyRequests);
+        group.MapPost("/passkey-login", PasskeyLoginAsync)
+            .WithSummary("Signs the user in with a passkey and sets the session cookie. With sid, the passkey must belong to that account (D90).")
+            .Accepts<PasskeyLoginBody>("application/json")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ErrorBody>(StatusCodes.Status400BadRequest)
+            .Produces<ErrorBody>(StatusCodes.Status401Unauthorized)
+            .Produces<ErrorBody>(StatusCodes.Status403Forbidden)
+            .Produces<ErrorBody>(StatusCodes.Status409Conflict)
+            .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType)
+            .Produces(StatusCodes.Status429TooManyRequests);
+    }
+
+    private static async Task<IResult> PasskeyLoginOptionsAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        PasskeySignIn passkeys,
+        ClientRateLimiter limiter,
+        ILoggerFactory loggers)
+    {
+        var (refused, _) = await ReadPasskeyRequestAsync<PasskeyLoginOptionsBody>(context, antiforgery, limiter, loggers).ConfigureAwait(false);
+        if (refused is not null)
+        {
+            return refused;
+        }
+
+        var result = await passkeys.StartAsync(TenantResolutionMiddleware.GetRequestContext(context), context.RequestAborted).ConfigureAwait(false);
+        using var options = JsonDocument.Parse(result.OptionsJson);
+        return Results.Json(new PasskeyChallengeBody(result.ChallengeId, options.RootElement.Clone()), Json);
+    }
+
+    private static async Task<IResult> PasskeyLoginAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        PasskeySignIn passkeys,
+        ClientRateLimiter limiter,
+        HeimdallMetrics metrics,
+        ILoggerFactory loggers)
+    {
+        var (refused, body) = await ReadPasskeyRequestAsync<PasskeyLoginBody>(context, antiforgery, limiter, loggers).ConfigureAwait(false);
+        if (refused is not null)
+        {
+            return refused;
+        }
+
+        var result = await passkeys.FinishAsync(
+            TenantResolutionMiddleware.GetRequestContext(context),
+            context.Request.Cookies[SessionCookie],
+            body?.ChallengeId,
+            body?.Credential?.GetRawText(),
+            body?.Sid,
+            context.RequestAborted).ConfigureAwait(false);
+
+        metrics.LoginAttempt(result.Succeeded ? "success" : result.ListFull ? "limit" : "failure");
+        if (result.ListFull)
+        {
+            return Error(StatusCodes.Status409Conflict, "session_limit");
+        }
+
+        if (!result.Succeeded)
+        {
+            return Error(StatusCodes.Status401Unauthorized, "invalid_credentials");
+        }
+
+        context.Response.Cookies.Append(SessionCookie, result.Cookie!, SessionCookieOptions());
+        return Results.NoContent();
     }
 
     private static async Task<IResult> PasskeyOptionsAsync(
@@ -118,6 +191,13 @@ internal static partial class SessionEndpoints
         PasskeyFailure.LimitReached => Error(StatusCodes.Status409Conflict, "passkey_limit"),
         _ => Error(StatusCodes.Status400BadRequest, "invalid_request"),
     };
+
+    private sealed record PasskeyLoginOptionsBody;
+
+    private sealed record PasskeyLoginBody(
+        [property: JsonPropertyName("challenge_id")] string? ChallengeId,
+        [property: JsonPropertyName("credential")] JsonElement? Credential,
+        [property: JsonPropertyName("sid")] string? Sid);
 
     private sealed record PasskeyOptionsBody([property: JsonPropertyName("sid")] string? Sid);
 

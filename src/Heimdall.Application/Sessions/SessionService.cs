@@ -123,7 +123,7 @@ public sealed class SessionService
     /// Starts a session for a user whom the caller has already authenticated: a password check, or a verified sign-up
     /// (D62). Everything else is as for <see cref="SignInAsync"/>: a new session ID, the list rules, and the audit event.
     /// </summary>
-    public async Task<SignInResult> StartSessionAsync(RequestContext context, User user, string? cookie, CancellationToken cancellationToken)
+    public async Task<SignInResult> StartSessionAsync(RequestContext context, User user, string? cookie, CancellationToken cancellationToken, SignInMethod method = SignInMethod.Password)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(user);
@@ -137,7 +137,7 @@ public sealed class SessionService
 
         if (listed.LastOrDefault(l => l.Live && l.User.Id == user.Id) is { } current)
         {
-            var reauthenticated = current.Session.Reauthenticate(TokenHash.Compute(sessionId), context.Tenant.Settings.SessionAbsolute, now);
+            var reauthenticated = current.Session.Reauthenticate(TokenHash.Compute(sessionId), context.Tenant.Settings.SessionAbsolute, now, method);
             if (await _sessions.ReplaceAsync(current.Session, reauthenticated, cancellationToken).ConfigureAwait(false))
             {
                 await WriteAuditAsync(context, AuditEventTypes.SessionReauthenticated, reauthenticated, current.Session.IdHash, cancellationToken)
@@ -161,7 +161,7 @@ public sealed class SessionService
 
         // D29: the public sid is separate random bits. It must not be derived from the cookie secret.
         var sid = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
-        var session = Session.Start(TokenHash.Compute(sessionId), sid, context.Tenant.Id, user.Id, context.Tenant.Settings.SessionAbsolute, now);
+        var session = Session.Start(TokenHash.Compute(sessionId), sid, context.Tenant.Id, user.Id, context.Tenant.Settings.SessionAbsolute, now, method);
         _sessions.Add(session);
         await _sessions.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 

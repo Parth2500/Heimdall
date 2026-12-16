@@ -312,7 +312,7 @@ Context, as of 2026-12-05:
 | D86 | A user has at most 10 passkeys. A name has at most 64 characters. (P8) | The limits stop a user from filling the table. |
 | D87 | A signature counter of zero is valid. A counter that goes down from a value above zero refuses the sign-in and goes to the audit log. (P9) | Synced passkeys always send zero. A lower counter can mean a copied authenticator. |
 | D88 | A password reset removes all passkeys of the user. The security email says so. (P10) | An attacker who had the session may have added a passkey. A reset must end every way in. |
-| D89 | The session and the code record how the user signed in. The ID token gets `amr` (RFC 8176): `["pwd"]`, or `["pop","user"]` for a passkey. (P11) | A client can then require a passkey. Heimdall cannot prove that the key is in hardware, so it does not send `hwk`. |
+| D89 | The session and the code record how the user signed in. The ID token gets `amr` (RFC 8176): `["pwd"]`, or `["pop","mfa"]` for a passkey. (P11) | A client can then require a passkey. Heimdall cannot prove that the key is in hardware, so it does not send `hwk`. |
 | D90 | A passkey sign-in counts for `prompt=login` and `max_age`. On "Confirm it is you", the passkey must belong to the account that the page names. (P12) | It is a new authentication of the user. Another account must not confirm for this one. |
 
 | STRIDE | Threat | Mitigation |
