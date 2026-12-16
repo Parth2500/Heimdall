@@ -10,7 +10,7 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 - Added: passkey registration in the session API (#31): `POST /session/v1/passkeys/options` and `POST /session/v1/passkeys`. The sign-in must be at most 10 minutes old. The user gets an email. The account pages do not use it yet.
 - Added: passkey sign-in in the session API (#31): `POST /session/v1/passkey-login/options` and `POST /session/v1/passkey-login`.
-- Added: ID tokens have `amr`: `["pwd"]` for a password sign-in, `["pop","user"]` for a passkey sign-in (RFC 8176). Discovery lists `amr` in `claims_supported`.
+- Added: ID tokens have `amr`: `["pwd"]` for a password sign-in, `["pop","mfa"]` for a passkey sign-in (RFC 8176). Discovery lists `amr` in `claims_supported`.
 - Changed: a password reset removes every passkey of the user (D88). The reset email says so.
 
 - Changed: the `/token` budget of a public client is for each of its users, 30 each minute (#153, `Heimdall:RateLimits:PublicClientUserIssuance`, DR-021). One user can no longer cause `429` for the others. A refused request leaves the code or refresh token unused.

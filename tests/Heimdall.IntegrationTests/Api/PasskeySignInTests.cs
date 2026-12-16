@@ -144,7 +144,7 @@ public sealed class PasskeySignInTests
         Assert.Equal(HttpStatusCode.NoContent, await SignInAsync(withPasskey, setup.Key));
         using var login = await withPassword.LoginAsync(Email, Password);
 
-        Assert.Equal(["pop", "user"], await AmrAsync(setup, withPasskey));
+        Assert.Equal(["pop", "mfa"], await AmrAsync(setup, withPasskey));
         Assert.Equal(["pwd"], await AmrAsync(setup, withPassword));
         var methods = await ReadAsync(setup, db => db.Sessions.Select(s => s.Method).ToListAsync());
         Assert.Single(methods, SignInMethod.Passkey);
@@ -161,7 +161,7 @@ public sealed class PasskeySignInTests
         Assert.Equal(HttpStatusCode.NoContent, await SignInAsync(browser, setup.Key, sid: sid));
 
         Assert.Equal(sid, await SidAsync(browser));
-        Assert.Equal(["pop", "user"], await AmrAsync(setup, browser));
+        Assert.Equal(["pop", "mfa"], await AmrAsync(setup, browser));
     }
 
     [DockerFact]

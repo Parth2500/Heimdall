@@ -38,7 +38,7 @@ A user signs in with a passkey. The sign-in resists phishing, because the browse
 | P8 | A user has at most 10 passkeys. A name has at most 64 characters. | The limits stop a user from filling the table. |
 | P9 | A signature counter of zero is valid. A counter that goes down from a value above zero refuses the sign-in and goes to the audit log. | Synced passkeys always send zero. A lower counter can mean a copied authenticator. |
 | P10 | A password reset removes all passkeys of the user. The security email says so. | An attacker who had the session may have added a passkey. A reset must end every way in. |
-| P11 | The session and the code record how the user signed in. The ID token gets `amr` (RFC 8176): `["pwd"]`, or `["pop","user"]` for a passkey. | A client can then require a passkey. Heimdall cannot prove that the key is in hardware, so it does not send `hwk`. |
+| P11 | The session and the code record how the user signed in. The ID token gets `amr` (RFC 8176): `["pwd"]`, or `["pop","mfa"]` for a passkey. | A client can then require a passkey. Heimdall cannot prove that the key is in hardware, so it does not send `hwk`. |
 | P12 | A passkey sign-in counts for `prompt=login` and `max_age`. On "Confirm it is you", the passkey must belong to the account that the page names. | It is a new authentication of the user. Another account must not confirm for this one. |
 
 ## 5. Data and endpoints

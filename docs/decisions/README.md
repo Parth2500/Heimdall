@@ -37,3 +37,4 @@ A decision record keeps the history. Each record is one change to a decision: wh
 | [DR-020](020-no-limit-that-one-caller-can-use-up-for-others.md) | 2026-12-16 | No rate limit that one caller can use up for others (#136) |
 | [DR-021](021-budgets-for-each-client-and-user.md) | 2026-12-16 | A budget for each client and user (#153) |
 | [DR-022](022-passkeys.md) | 2026-12-16 | A user can sign in with a passkey (#31) |
+| [DR-023](023-amr-mfa-for-passkeys.md) | 2026-12-16 | A passkey sign-in reports `mfa` (#31) |
