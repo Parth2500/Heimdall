@@ -66,6 +66,20 @@ describe('PasskeysPage', () => {
     expect(addPasskey).toHaveBeenCalledWith(ALICE.sid, 'c1', 'Phone', 'credential');
   });
 
+  it('says that the device already has a passkey', async () => {
+    const { root, settled } = await render(
+      {
+        passkeys: vi.fn().mockResolvedValue({ accounts: [ALICE] }),
+        passkeyOptions: vi.fn().mockResolvedValue({ challenge_id: 'c1', options: {} }),
+      },
+      { create: vi.fn().mockRejectedValue(new DOMException('', 'InvalidStateError')) },
+    );
+
+    submitName(root, 'Again');
+
+    await settled('This device already has a passkey for this account.');
+  });
+
   it('asks for the password when the sign-in is not recent, then signs that account in', async () => {
     const login = vi.fn().mockResolvedValue(undefined);
     const { root, settled } = await render({
