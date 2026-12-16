@@ -1386,7 +1386,7 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_email_outbox_attempts", "attempts >= 0");
 
-                            t.HasCheckConstraint("ck_email_outbox_template", "template BETWEEN 1 AND 6");
+                            t.HasCheckConstraint("ck_email_outbox_template", "template BETWEEN 1 AND 7");
                         });
                 });
 

@@ -26,6 +26,6 @@ public interface IPasskeyStore
     /// </summary>
     Task<bool> TryRecordUseAsync(Guid tenantId, Guid passkeyId, uint signCount, bool backedUp, DateTimeOffset now, CancellationToken cancellationToken);
 
-    /// <summary>False when this user has no such passkey.</summary>
+    /// <summary>Removes and saves, together with the pending changes of the request. False when this user has no such passkey.</summary>
     Task<bool> RemoveAsync(Guid tenantId, Guid userId, Guid passkeyId, CancellationToken cancellationToken);
 }
