@@ -1,6 +1,6 @@
 import { SignJWT, exportJWK, generateKeyPair, createLocalJWKSet } from 'jose';
 import { ErrorResponse, User, UserManager } from 'oidc-client-ts';
-import { isProtected } from './angular';
+import { protectionOf } from './angular';
 import { HeimdallClient, InteractionRequiredError, settingsFor } from './heimdall-client';
 
 const config = {
@@ -146,6 +146,33 @@ describe('the ID token of a new sign-in', () => {
   });
 });
 
+describe('tokens for more than one resource', () => {
+  const jwt = (aud: string) => `h.${btoa(JSON.stringify({ aud })).replace(/=+$/, '')}.s`;
+
+  it('refreshes one after the other, and each caller gets its own token', async () => {
+    let running = 0;
+    let most = 0;
+    const signinSilent = vi.fn(async (args?: { resource?: string }) => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running--;
+      return { ...user(300), access_token: jwt(args!.resource!) } as unknown as User;
+    });
+    const client = clientWith({ getUser: async () => user(300), signinSilent });
+
+    const tokens = await Promise.all(
+      ['a', 'b', 'a'].map((resource) => client.acquireTokenSilent({ resource })),
+    );
+
+    expect(tokens).toEqual([jwt('a'), jwt('b'), jwt('a')]);
+    expect(signinSilent).toHaveBeenCalledTimes(2);
+    expect(most).toBe(1);
+    // Both stay in memory, so no new request goes out.
+    expect(await client.acquireTokenSilent({ resource: 'a' })).toBe(jwt('a'));
+    expect(signinSilent).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('logout', () => {
   it('revokes the refresh token first, and signs out when that fails', async () => {
     const calls: string[] = [];
@@ -165,9 +192,9 @@ describe('logout', () => {
   });
 });
 
-describe('isProtected', () => {
+describe('protectionOf', () => {
   const allowed = ['https://api.example.com/orders'];
-  const at = (url: string) => isProtected(url, allowed, 'https://app.example.com');
+  const at = (url: string) => protectionOf(url, allowed, 'https://app.example.com') !== undefined;
 
   it('matches the URL and the paths below it only', () => {
     expect(at('https://api.example.com/orders')).toBe(true);

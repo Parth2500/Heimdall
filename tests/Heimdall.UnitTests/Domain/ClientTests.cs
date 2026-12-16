@@ -441,6 +441,18 @@ public class ClientTests
     }
 
     [Fact]
+    public void Access_update_replaces_the_scopes_and_the_audiences()
+    {
+        var client = CreateClient();
+
+        client.UpdateAccess(["openid", "orders.read"], ["https://api.example.com"]);
+
+        Assert.Equal(["https://api.example.com"], client.AllowedAudiences);
+        Assert.Equal(["openid", "orders.read"], client.AllowedScopes);
+        Assert.Throws<DomainException>(() => client.UpdateAccess(["openid"], ["http://api.example.com"]));
+    }
+
+    [Fact]
     public void Client_may_introspect_its_own_tokens()
     {
         var client = CreateClient();

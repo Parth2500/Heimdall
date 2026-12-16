@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/Heimdall.SampleApi/Heimdall.SampleApi.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Heimdall.Api/Heimdall.Api.csproj" />
     <Project Path="src/Heimdall.Application/Heimdall.Application.csproj" />

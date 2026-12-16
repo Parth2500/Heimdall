@@ -32,6 +32,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Heimdall.Infrastructure\Heimdall.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Heimdall.Api\Heimdall.Api.csproj" />
+    <ProjectReference Include="..\..\samples\Heimdall.SampleApi\Heimdall.SampleApi.csproj" />
     <ProjectReference Include="..\..\src\Heimdall.AspNetCore\Heimdall.AspNetCore.csproj" />
   </ItemGroup>
 

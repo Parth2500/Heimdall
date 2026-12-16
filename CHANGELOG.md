@@ -8,7 +8,9 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 #### 2026-12-16
 
-- Added: a browser client library in `ui/projects/client` (#42): redirect and popup sign-in, renewal, sign-out, and an Angular adapter. It is not on npm yet. The demo SPA uses it.
+- Added: a browser client library in `ui/projects/client` (#42): redirect and popup sign-in, renewal, sign-out, and an Angular adapter. It is not on npm yet. The demo SPA uses it. It gets one token for each API with `resource`.
+- Added: a sample API in `samples/Heimdall.SampleApi` (#43). The demo SPA calls it.
+- Changed (development): `demo-spa` now has the sample API as its default audience. Run `seed-dev` again.
 - Added: `Heimdall.AspNetCore` with `AddHeimdallJwtBearer` and `RequireScope` for .NET APIs, and `AddHeimdallOpenIdConnect` for .NET web apps (#43). It is not on NuGet yet. It accepts a DPoP-bound token with a proof of its key (RFC 9449).
 - Added: passkey registration in the session API (#31): `POST /session/v1/passkeys/options` and `POST /session/v1/passkeys`. The sign-in must be at most 10 minutes old. The user gets an email. The account pages do not use it yet.
 - Changed: passkey requests have their own limit, 20 each minute for each IP (`Heimdall:RateLimits:Passkey`, DR-024). Only the check of a passkey sign-in uses the sign-in limit.

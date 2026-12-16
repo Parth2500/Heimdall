@@ -193,7 +193,7 @@ Status: **Approved** by the owner on 2026-10-19.
 
 Status: **Approved** by the owner on 2026-10-19.
 
-**Decision.** The demo SPA runs on its own origin (development: `https://demo.localhost:4300`). It is registered as a public client with authorization code, PKCE (S256), refresh tokens, and no registered audience. Its access tokens are therefore for `/userinfo` (D22).
+**Decision.** The demo SPA runs on its own origin (development: `https://demo.localhost:4300`). It is registered as a public client with authorization code, PKCE (S256), refresh tokens, and one registered audience: the sample API (added on 2026-12-16, #43). That audience is the default (D22). The demo names the userinfo endpoint as the `resource` when it calls `/userinfo`.
 
 It uses the Heimdall client library (`ui/projects/client`, #42). The library wraps `oidc-client-ts`, an OpenID-certified library. It does not use hand-written protocol code. Changed on 2026-12-16 ([DR-025](decisions/025-demo-uses-the-client-library.md)): the demo used `angular-auth-oidc-client` before.
 
@@ -226,6 +226,7 @@ Status: **Approved** by the owner on 2026-10-19.
 | Signed out | "Sign in with Heimdall" button, and "Sign in with a popup" (#42). The popup returns to the same redirect URI, and the page behind it stays. |
 | Signed in | ID token claims, decoded, with the note "The client library verified the signature." The access token expiry, as a countdown. |
 | User info | The response of `/userinfo`, with the scopes that released each claim. |
+| Orders | Added on 2026-12-16 (#43). The list from the sample API (`samples/Heimdall.SampleApi`). The demo gets a token for the API and sends it with a DPoP proof. |
 | Refresh | A "Refresh now" button. The page shows that the refresh token changed (the first 6 characters of a SHA-256 of each token, never the token). |
 | Theft demo | A "Replay the old refresh token" button. It sends the previous refresh token to `/token`. The page shows `invalid_grant`, then shows that the current refresh token also fails: Heimdall revoked the whole family. |
 | DPoP demo | Added on 2026-10-23 (#17). The key thumbprint, and a "Steal the current refresh token" button. It sends the current refresh token without a proof, as a thief without the key would. The page shows `invalid_dpop_proof`, then shows that the client still refreshes with its key: the stolen token is useless, and nothing is revoked. |
@@ -454,6 +455,8 @@ sequenceDiagram
 - `ui/` builds with the Angular CLI. The .NET build does not build Angular.
 - Development: `ng build account --watch` writes to `src/Heimdall.Api/wwwroot/account/`, which git ignores. Heimdall serves it on `https://acme.localhost:7200/account/`, so the pages run on the real tenant origin with the real cookies and CSP.
 - The demo SPA runs with `ng serve demo` on `https://demo.localhost:4300`. It is a separate origin by design.
+- The Orders screen needs the sample API: `dotnet run --project samples/Heimdall.SampleApi`, on `https://localhost:4301`. Accept its certificate, or trust it with `dotnet dev-certs https --trust`.
+- Run `seed-dev` again on an older database. It adds the sample API to `demo-spa`.
 - Node.js: the Angular CLI needs 22.22.3 or later, or 24.15.0 or later. `ui/.nvmrc` names 24, and CI reads it.
 - CI: a new job installs, audits, lints, tests, and builds `ui/`, then runs the Playwright tests against Heimdall.
 - Release: a container build copies the `account` bundle into `wwwroot`. The deployment work in Phase 4 decides the image.

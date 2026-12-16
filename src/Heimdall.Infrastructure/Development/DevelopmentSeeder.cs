@@ -56,6 +56,11 @@ public sealed class DevelopmentSeeder
 
     /// <summary>The demo SPA in <c>ui/projects/demo</c> (frontend-design.md, U9 and S6).</summary>
     public const string SpaClientId = "demo-spa";
+
+    /// <summary>The sample API that the demo SPA calls (#43).</summary>
+    public const string SampleApiAudience = "https://localhost:4301";
+
+    private static readonly string[] SpaScopes = ["openid", "email", "offline_access", "orders.read"];
     public const string SpaRedirectUri = "https://demo.localhost:4300/callback";
 
     /// <summary>Where the demo SPA gets the browser back after a sign-out at Heimdall (D32).</summary>
@@ -183,12 +188,13 @@ public sealed class DevelopmentSeeder
         {
             // A database from an older seed gets the sign-out URIs too.
             existing.UpdateLogoutUris([SpaPostLogoutRedirectUri], null);
+            existing.UpdateAccess(SpaScopes, [SampleApiAudience]);
             await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return false;
         }
 
-        // A public client: no secret, PKCE on every request, and refresh tokens that rotate (U9). It has no audience,
-        // so its access tokens are for /userinfo only (D22). Consent is off, so a reload of the demo gets a new code
+        // A public client: no secret, PKCE on every request, and refresh tokens that rotate (U9). Its default
+        // audience is the sample API. For /userinfo it names that endpoint as the resource (D22). Consent is off, so a reload of the demo gets a new code
         // with no page while the session is valid (U10).
         var client = Client.Create(
             Guid.CreateVersion7(),
@@ -197,11 +203,12 @@ public sealed class DevelopmentSeeder
             "Heimdall demo SPA",
             ClientType.Public,
             [GrantType.AuthorizationCode, GrantType.RefreshToken],
-            ["openid", "email", "offline_access"],
+            SpaScopes,
             [SpaRedirectUri],
             requireConsent: false,
             overrides: null,
-            _time.GetUtcNow());
+            _time.GetUtcNow(),
+            allowedAudiences: [SampleApiAudience]);
         client.UpdateLogoutUris([SpaPostLogoutRedirectUri], null);
         client.Approve();
 
