@@ -33,3 +33,4 @@ A decision record keeps the history. Each record is one change to a decision: wh
 | [DR-016](016-sign-in-in-two-steps.md) | 2026-12-14 | The sign-in page has two steps (#41) |
 | [DR-017](017-registration-and-password-reset.md) | 2026-12-15 | Registration, email verification, and password reset are in scope (#28) |
 | [DR-018](018-persisted-consent.md) | 2026-12-16 | Consent persists until the user removes it (#27) |
+| [DR-019](019-loopback-redirect-port.md) | 2026-12-16 | A loopback redirect URI of a public client may use any port (#150) |

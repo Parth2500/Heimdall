@@ -59,13 +59,13 @@ public sealed class CodeRedemptionTests
         return new Flow(api, tenant, browser, api.ClientFor(tenant.Host));
     }
 
-    private static async Task<string> GetCodeAsync(Flow flow, string scope = "openid profile offline_access", string? nonce = "n-0S6_WzA2Mj")
+    private static async Task<string> GetCodeAsync(Flow flow, string scope = "openid profile offline_access", string? nonce = "n-0S6_WzA2Mj", string clientId = "web-app", string redirectUri = Callback)
     {
         var parameters = new Dictionary<string, string?>
         {
             ["response_type"] = "code",
-            ["client_id"] = "web-app",
-            ["redirect_uri"] = Callback,
+            ["client_id"] = clientId,
+            ["redirect_uri"] = redirectUri,
             ["scope"] = scope,
             ["state"] = "s1",
             ["nonce"] = nonce,
@@ -172,6 +172,22 @@ public sealed class CodeRedemptionTests
         Assert.Equal(family.Id.ToString("N"), accessJwt.GetClaim("fid").Value);
         Assert.True(family.IsActive(flow.Api.Time.GetUtcNow()));
         Assert.Equal(43, body.GetProperty("refresh_token").GetString()!.Length);
+    }
+
+    [DockerFact]
+    public async Task Native_client_redeems_a_code_on_a_loopback_port_that_it_did_not_register()
+    {
+        // D78: the app registers no port, and the operating system gives it one at run time.
+        const string Loopback = "http://127.0.0.1:51004/callback";
+        await using var flow = await SetUpAsync();
+        await flow.Api.AddWebClientAsync(flow.Tenant, clientId: "native-app", redirectUris: "http://127.0.0.1/callback");
+        var code = await GetCodeAsync(flow, clientId: "native-app", redirectUri: Loopback);
+
+        using var otherPort = await RedeemAsync(flow, code, clientId: "native-app", redirectUri: "http://127.0.0.1:51005/callback");
+        await AssertInvalidGrantAsync(otherPort);
+
+        using var response = await RedeemAsync(flow, code, clientId: "native-app", redirectUri: Loopback);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [DockerFact]

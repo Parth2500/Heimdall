@@ -52,7 +52,7 @@ Redirect the browser to the `authorization_endpoint` with these query parameters
 |---|---|---|
 | `response_type` | Yes | `code` |
 | `client_id` | Yes | Your client ID. |
-| `redirect_uri` | Yes, if you registered more than one | One of your registered URIs, exactly. Always send it. |
+| `redirect_uri` | Yes, if you registered more than one | One of your registered URIs, exactly. Always send it. A native app can add a port to its loopback URI, see [redirect URI rules](register-a-client.md#redirect-uri-rules). |
 | `scope` | Yes | Space-separated. Include `openid` for an ID token. Each scope must be registered for your client. |
 | `code_challenge` | Yes | From step 2. |
 | `code_challenge_method` | Yes | `S256`. Heimdall refuses `plain` and a missing value. |

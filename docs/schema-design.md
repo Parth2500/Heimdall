@@ -90,7 +90,7 @@ One `INSERT ... ON CONFLICT DO NOTHING` statement records an assertion, as for `
 | `jwks` | text, null | D46. The public keys of a `private_key_jwt` client, as a JWK Set of at most 16384 characters. Check: set exactly when the method is `private_key_jwt`. The Domain refuses a private key member. |
 | `allowed_grant_types` | text[] | Check: not empty, only known values, and `client_credentials` only for `confidential`. A client can refresh when this list has `refresh_token`. There is no separate flag. |
 | `allowed_scopes` | text[] | |
-| `redirect_uris` | text[] | Stored exactly. Matching is by exact string, in the application, after the client is loaded. The Domain removes duplicates. |
+| `redirect_uris` | text[] | Stored exactly. Matching is by exact string (except D78), in the application, after the client is loaded. The Domain removes duplicates. |
 | `allowed_audiences` | text[] | D22. Absolute URIs, https except loopback, no query or fragment. Check: not empty when `allowed_grant_types` has `client_credentials`. |
 | `post_logout_redirect_uris` | text[] | D32. The redirect URI rules apply. Matching is by exact string. Empty means that Heimdall never redirects after a sign-out of this client. |
 | `backchannel_logout_uri` | text, null | D34, D35. The redirect URI rules apply. Null means that the client gets no back-channel logout. |

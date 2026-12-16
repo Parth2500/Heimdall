@@ -68,7 +68,7 @@ flowchart TB
     P["Platform defaults and limits (configuration)"]
     T["Tenant settings (tenants table)"]
     CL["Client settings (clients table, null means inherit)"]
-    FIX["Fixed rules with no setting: PKCE S256, RS256, exact redirect URIs, family revocation on reuse, hashing at rest"]
+    FIX["Fixed rules with no setting: PKCE S256, RS256, exact redirect URIs (except D78), family revocation on reuse, hashing at rest"]
 
     P -->|"limits: minimum and maximum"| T
     T -->|"default for"| CL
