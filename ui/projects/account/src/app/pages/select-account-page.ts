@@ -78,6 +78,8 @@ import { NoSignInStatement, NoSignInText } from './no-sign-in-text';
           <p class="hd-note">
             <a class="hd-link" href="/account/apps">Apps with access</a>
             {{ ' · ' }}
+            <a class="hd-link" href="/account/passkeys">Passkeys</a>
+            {{ ' · ' }}
             <a class="hd-link" [href]="'/account/logout?request_id=' + requestId">Sign out</a>
           </p>
         } @else if (problem()) {

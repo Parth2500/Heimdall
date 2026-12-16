@@ -91,6 +91,9 @@ public sealed class AccessibilityTests(BrowserHost host) : BrowserTest(host)
         await Button(page, "Allow").ClickAsync();
         await page.WaitForURLAsync(new Regex("^https://demo\\.localhost:4300/"));
 
+        await page.GotoAsync(BrowserHost.Issuer + "/account/passkeys");
+        await CheckAsync(page, Button(page, "Add a passkey"), "passkeys");
+
         await page.GotoAsync(BrowserHost.Issuer + "/account/apps");
         await CheckAsync(page, Button(page, "Remove access for Heimdall demo SPA"), "apps with access");
         await Button(page, "Remove access for Heimdall demo SPA").ClickAsync();

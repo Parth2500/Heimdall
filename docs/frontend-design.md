@@ -369,7 +369,7 @@ One component serves both paths. The route data `purpose` picks the texts and th
 | Mockup | Page | Reason |
 |---|---|---|
 | Terms and privacy checkbox | None | No terms exist. Decided in the design note (question 4). |
-| "Use a passkey instead" | None | Passkeys are #31. |
+| "Use a passkey instead" | None | The reset page sets a password. A passkey sign-in starts on the login page. |
 | "Sign out of all other devices" checkbox | None | A reset always ends every session (R9, D65). |
 | "Different from your old password" rule | None | Heimdall does not keep old hashes, and the user may not have the old password. |
 | Six separate code boxes | One field with `autocomplete="one-time-code"` and `inputmode="numeric"` | A single field takes a paste, an SMS or password-manager fill, and a screen reader. |
@@ -481,7 +481,6 @@ These rows go into `docs/threat-model.md` when the owner approves this design:
 
 - Tenant branding (Phase 3): tokens in `ui-kit` change; components do not.
 - The admin portal: a third application in the same workspace, on a platform origin, with its own CSP.
-- WebAuthn and passkeys (Phase 3): new states on the login page.
 - If static hosting moves to a CDN, the nonce must come from an edge function or move to hashes.
 
 ### U20. Apps with access, and the more-access consent page
@@ -509,3 +508,12 @@ Status: **Built** on 2026-12-16 from the approved [consent design note](consent-
 **Accessibility (U12).** Each "Remove access" button has the label "Remove access for {app}". The scope chips are a list with a label. "Already allowed" is a native `details` element, so the keyboard and screen readers work with no script. A failed removal shows the problem box with `role="alert"`. The account heading is visually hidden when only one account is listed.
 
 **Tests.** Browser tests (#72) and accessibility tests (#73) cover these pages. Dark mode of both pages follows the kit tokens, and the dark mockups were not compared.
+
+## Passkeys (#31)
+
+| Page | Change |
+|---|---|
+| `/account/login` | "Use a passkey" on the email step and on "Confirm it is you". On "Confirm it is you", the passkey must belong to the named account (D90). |
+| `/account/passkeys` | Lists, adds, and removes the passkeys of each signed-in account. The account picker and `/account/apps` link to it. |
+
+A change needs a recent sign-in (D85). When Heimdall asks for one, `/account/passkeys` takes the password on the page and signs that account in again. The pages use the JSON forms of the browser (`parseCreationOptionsFromJSON`). A browser without them shows no passkey button.
