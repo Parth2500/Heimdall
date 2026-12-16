@@ -35,8 +35,15 @@ internal static partial class IntrospectionEndpoint
             return;
         }
 
+        var requestContext = TenantResolutionMiddleware.GetRequestContext(context);
+        if (limiter.IsIntrospectionBlocked(requestContext.Tenant.Id, parsed.ClientId))
+        {
+            await RateLimits.WriteRejectedAsync(context, limiter.IntrospectionWindow).ConfigureAwait(false);
+            return;
+        }
+
         var result = await introspection.IntrospectAsync(
-            TenantResolutionMiddleware.GetRequestContext(context),
+            requestContext,
             new IntrospectionRequest(parsed.ClientId, parsed.ClientSecret, OAuthFormReader.NullIfEmpty(parsed.Form!["token"]), parsed.ClientAssertion),
             context.RequestAborted).ConfigureAwait(false);
 
@@ -47,6 +54,8 @@ internal static partial class IntrospectionEndpoint
             await OAuthResponses.WriteErrorAsync(context, result.Error).ConfigureAwait(false);
             return;
         }
+
+        limiter.RecordIntrospected(requestContext.Tenant.Id, parsed.ClientId!);
 
         // D39: a resource server must not keep an old answer.
         OAuthResponses.NoStore(context.Response);

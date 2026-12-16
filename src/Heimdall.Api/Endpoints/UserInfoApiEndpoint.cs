@@ -24,7 +24,7 @@ internal static partial class UserInfoApiEndpoint
     /// <summary>The algorithms that a DPoP proof may use (D25). The DPoP challenge names them.</summary>
     private static readonly string DpopChallenge = $"DPoP algs=\"{string.Join(' ', DpopAlgorithms.Supported)}\"";
 
-    private static async Task HandleAsync(HttpContext context, UserInfoService userInfo, ILoggerFactory loggers)
+    private static async Task HandleAsync(HttpContext context, UserInfoService userInfo, ClientRateLimiter limiter, ILoggerFactory loggers)
     {
         var logger = loggers.CreateLogger(typeof(UserInfoApiEndpoint));
         OAuthResponses.NoStore(context.Response);
@@ -57,12 +57,24 @@ internal static partial class UserInfoApiEndpoint
             return;
         }
 
-        var request = new UserInfoRequest(credentials.Token, credentials.Scheme, context.Request.Method, proofs.Count == 1 ? proofs[0] ?? string.Empty : null);
-        var result = await userInfo.GetAsync(TenantResolutionMiddleware.GetRequestContext(context), request, context.RequestAborted)
+        var requestContext = TenantResolutionMiddleware.GetRequestContext(context);
+        var request = new UserInfoRequest(
+            credentials.Token,
+            credentials.Scheme,
+            context.Request.Method,
+            proofs.Count == 1 ? proofs[0] ?? string.Empty : null,
+            userId => limiter.TryAcquireSubject(requestContext.Tenant.Id, userId));
+        var result = await userInfo.GetAsync(requestContext, request, context.RequestAborted)
             .ConfigureAwait(false);
         if (!result.IsSuccess)
         {
             LogRejected(logger, result.Error.Code, result.Error.AuditDetail ?? string.Empty);
+            if (result.Error.Code == UserInfoService.RateLimitedCode)
+            {
+                await RateLimits.WriteRejectedAsync(context, limiter.SubjectWindow).ConfigureAwait(false);
+                return;
+            }
+
             var status = result.Error.Code == UserInfoService.InsufficientScopeCode
                 ? StatusCodes.Status403Forbidden
                 : StatusCodes.Status401Unauthorized;

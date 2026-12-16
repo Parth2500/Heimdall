@@ -99,6 +99,38 @@ public class UserInfoServiceTests
     }
 
     [Fact]
+    public async Task Refused_subject_releases_nothing_and_records_no_read()
+    {
+        _validator.Result = Token();
+        Guid? asked = null;
+        var request = new UserInfoRequest("the.access.token", TokenScheme.Bearer, "GET", AdmitSubject: id =>
+        {
+            asked = id;
+            return false;
+        });
+
+        var result = await _service.GetAsync(Context, request, CancellationToken.None);
+
+        Assert.Equal(UserInfoService.RateLimitedCode, result.Error!.Code);
+        Assert.Equal(_user.Id, asked);
+        Assert.Empty(_audit.Events);
+    }
+
+    [Fact]
+    public async Task Refused_token_takes_no_permit_from_its_user()
+    {
+        // A revoked token stays signed until it expires. It must not use up the budget of its user.
+        _validator.Result = Token(familyId: Guid.CreateVersion7());
+        var asked = false;
+        var request = new UserInfoRequest("the.access.token", TokenScheme.Bearer, "GET", AdmitSubject: _ => asked = true);
+
+        var result = await _service.GetAsync(Context, request, CancellationToken.None);
+
+        Assert.Equal(UserInfoService.InvalidTokenCode, result.Error!.Code);
+        Assert.False(asked);
+    }
+
+    [Fact]
     public async Task Without_the_email_scope_only_the_subject_is_released()
     {
         var claims = (await Get(Token(scope: "openid profile"))).Value;

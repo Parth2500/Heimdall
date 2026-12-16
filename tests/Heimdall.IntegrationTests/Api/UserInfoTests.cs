@@ -149,6 +149,35 @@ public sealed class UserInfoTests
     }
 
     [DockerFact]
+    public async Task Userinfo_requests_are_limited_for_each_subject()
+    {
+        var api = new HeimdallApiFactory(_postgres);
+        api.Settings["Heimdall:RateLimits:UserInfoSubject:PermitLimit"] = "2";
+        await using var flow = await SetUpAsync(api);
+        var alice = await GetTokensAsync(flow, "openid", flow.UserInfoUrl);
+        await api.AddUserAsync(flow.Tenant, "bob@example.com", Password);
+        using var bobBrowser = new BrowserSession(api, flow.Tenant.Host);
+        using var login = await bobBrowser.LoginAsync("bob@example.com", Password);
+        var bob = await GetTokensAsync(flow with { Browser = bobBrowser }, "openid", flow.UserInfoUrl);
+
+        using var first = await CallAsync(flow, alice.AccessToken);
+        using var second = await CallAsync(flow, alice.AccessToken);
+        using var third = await CallAsync(flow, alice.AccessToken);
+        using var other = await CallAsync(flow, bob.AccessToken);
+
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+        Assert.NotNull(third.Headers.RetryAfter?.Delta);
+        Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+
+        // The refused call stops before the user is read, so it releases nothing and records no read.
+        await using var scope = api.Services.CreateAsyncScope();
+        var reads = await scope.ServiceProvider.GetRequiredService<HeimdallDbContext>().AuditEvents.AsNoTracking()
+            .CountAsync(e => e.TenantId == flow.Tenant.Tenant.Id && e.Type == AuditEventTypes.UserInfoRead);
+        Assert.Equal(3, reads);
+    }
+
+    [DockerFact]
     public async Task Email_scope_releases_the_email_as_unverified()
     {
         await using var flow = await SetUpAsync();

@@ -17,7 +17,7 @@ public sealed class RateLimitTests
         _postgres = postgres;
     }
 
-    private static WebApplicationFactory<Program> WithLimit(HeimdallApiFactory api, string name, int permits) =>
+    private static WebApplicationFactory<Program> WithLimit(WebApplicationFactory<Program> api, string name, int permits) =>
         api.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
             new Dictionary<string, string?> { [$"Heimdall:RateLimits:{name}:PermitLimit"] = permits.ToString(CultureInfo.InvariantCulture) })));
 
@@ -185,6 +185,119 @@ public sealed class RateLimitTests
         // The first two reach the endpoint: no token, so a challenge. The third never gets there.
         Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, second.StatusCode);
+        await AssertRateLimitedAsync(third);
+    }
+
+    private static HttpRequestMessage Revocation(string clientId, string? secret)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "oauth/v1/revoke")
+        {
+            Content = new FormUrlEncodedContent(secret is null
+                ? [new("token", "unknown-token"), new("client_id", clientId)]
+                : [new("token", "unknown-token")]),
+        };
+        if (secret is not null)
+        {
+            request.Headers.Authorization = HeimdallApiFactory.Basic(clientId, secret);
+        }
+
+        return request;
+    }
+
+    [DockerFact]
+    public async Task Public_client_revocations_are_limited_for_each_address_also_when_they_succeed()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var tenant = await api.AddTenantAsync();
+        await api.AddWebClientAsync(tenant);
+        await using var host = WithLimit(api, "PublicRevocation", 2);
+        using var http = host.CreateClient(new() { BaseAddress = new Uri($"https://{tenant.Host}/") });
+
+        using var first = await http.SendAsync(Revocation("web-app", secret: null));
+        using var second = await http.SendAsync(Revocation("web-app", secret: null));
+        using var third = await http.SendAsync(Revocation("web-app", secret: null));
+        using var confidential = await http.SendAsync(Revocation(tenant.ClientId, tenant.ClientSecret));
+
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        await AssertRateLimitedAsync(third);
+        Assert.Equal(HttpStatusCode.OK, confidential.StatusCode);
+    }
+
+    [DockerFact]
+    public async Task Empty_secret_does_not_skip_the_public_revocation_limit()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var tenant = await api.AddTenantAsync();
+        await api.AddWebClientAsync(tenant);
+        await using var host = WithLimit(api, "PublicRevocation", 2);
+        using var http = host.CreateClient(new() { BaseAddress = new Uri($"https://{tenant.Host}/") });
+
+        using var first = await http.SendAsync(Revocation("web-app", secret: string.Empty));
+        using var second = await http.SendAsync(Revocation("web-app", secret: string.Empty));
+        using var third = await http.SendAsync(Revocation("web-app", secret: string.Empty));
+
+        await AssertRateLimitedAsync(third);
+    }
+
+    [DockerFact]
+    public async Task Public_pushes_are_limited_by_address_and_leave_the_token_budget_of_the_client()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var tenant = await api.AddTenantAsync();
+        await api.AddWebClientAsync(tenant);
+        await using var limited = WithLimit(api, "PublicPush", 3);
+        await using var host = WithLimit(limited, "ClientIssuance", 2);
+        using var http = host.CreateClient(new() { BaseAddress = new Uri($"https://{tenant.Host}/") });
+        Task<HttpResponseMessage> PushAsync() => http.PostAsync("oauth/v1/par", new FormUrlEncodedContent(
+        [
+            new("response_type", "code"),
+            new("client_id", "web-app"),
+            new("redirect_uri", "https://app.example.com/callback"),
+            new("scope", "openid"),
+            new("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+            new("code_challenge_method", "S256"),
+        ]));
+
+        for (var i = 0; i < 3; i++)
+        {
+            using var pushed = await PushAsync();
+            Assert.Equal(HttpStatusCode.Created, pushed.StatusCode);
+        }
+
+        using var over = await PushAsync();
+        using var redemption = await http.PostAsync("oauth/v1/token", new FormUrlEncodedContent(
+        [
+            new("grant_type", "authorization_code"),
+            new("code", "unknown-code"),
+            new("code_verifier", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            new("redirect_uri", "https://app.example.com/callback"),
+            new("client_id", "web-app"),
+        ]));
+
+        await AssertRateLimitedAsync(over);
+        Assert.Equal(HttpStatusCode.BadRequest, redemption.StatusCode);
+    }
+
+    [DockerFact]
+    public async Task Confidential_client_revocations_count_only_the_clients_own_successes()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var tenant = await api.AddTenantAsync();
+        await using var host = WithLimit(api, "ClientRevocation", 2);
+        using var http = host.CreateClient(new() { BaseAddress = new Uri($"https://{tenant.Host}/") });
+
+        for (var i = 0; i < 4; i++)
+        {
+            using var wrong = await http.SendAsync(Revocation(tenant.ClientId, "wrong-secret"));
+            Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+        }
+
+        using var first = await http.SendAsync(Revocation(tenant.ClientId, tenant.ClientSecret));
+        using var second = await http.SendAsync(Revocation(tenant.ClientId, tenant.ClientSecret));
+        using var third = await http.SendAsync(Revocation(tenant.ClientId, tenant.ClientSecret));
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
         await AssertRateLimitedAsync(third);
     }
 

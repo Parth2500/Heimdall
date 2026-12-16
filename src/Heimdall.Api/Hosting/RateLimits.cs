@@ -37,6 +37,24 @@ public sealed class RateLimitOptions
     /// <summary><c>/userinfo</c> requests for each IP. A resource server or backend that calls for many users shares one IP.</summary>
     public RateLimit UserInfo { get; set; } = new() { PermitLimit = 600 };
 
+    /// <summary><c>/userinfo</c> reads for each user, counted only for a token that passed its checks (#136).</summary>
+    public RateLimit UserInfoSubject { get; set; } = new() { PermitLimit = 120 };
+
+    /// <summary>Successful <c>/introspect</c> calls for each authenticated client. A resource server calls it often.</summary>
+    public RateLimit ClientIntrospection { get; set; } = new() { PermitLimit = 600 };
+
+    /// <summary>
+    /// <c>/revoke</c> requests of public clients for each IP. Every request counts: a public client proves nothing, so a
+    /// budget for each client would be anyone's to use up (DR-020).
+    /// </summary>
+    public RateLimit PublicRevocation { get; set; } = new() { PermitLimit = 60 };
+
+    /// <summary><c>/par</c> requests of public clients for each IP. Each one can store a row (DR-020).</summary>
+    public RateLimit PublicPush { get; set; } = new() { PermitLimit = 60 };
+
+    /// <summary>Successful <c>/revoke</c> calls for each authenticated confidential client.</summary>
+    public RateLimit ClientRevocation { get; set; } = new() { PermitLimit = 300 };
+
     /// <summary>Failed <c>/token</c> and <c>/revoke</c> requests for each IP. A backend's normal traffic does not count.</summary>
     public RateLimit ClientFailures { get; set; } = new() { PermitLimit = 60 };
 
@@ -46,7 +64,7 @@ public sealed class RateLimitOptions
     public IReadOnlyList<string> Validate()
     {
         var errors = new List<string>();
-        foreach (var (name, limit) in new[] { (nameof(Login), Login), (nameof(Authorize), Authorize), (nameof(Challenge), Challenge), (nameof(UserInfo), UserInfo), (nameof(ClientFailures), ClientFailures), (nameof(ClientIssuance), ClientIssuance) })
+        foreach (var (name, limit) in new[] { (nameof(Login), Login), (nameof(Authorize), Authorize), (nameof(Challenge), Challenge), (nameof(UserInfo), UserInfo), (nameof(ClientFailures), ClientFailures), (nameof(ClientIssuance), ClientIssuance), (nameof(UserInfoSubject), UserInfoSubject), (nameof(ClientIntrospection), ClientIntrospection), (nameof(PublicRevocation), PublicRevocation), (nameof(ClientRevocation), ClientRevocation), (nameof(PublicPush), PublicPush) })
         {
             if (limit.PermitLimit < 1)
             {
@@ -65,7 +83,8 @@ public sealed class RateLimitOptions
 
 /// <summary>
 /// The limits that count only some requests, which the ASP.NET Core rate limiter middleware cannot do: failures for each
-/// IP at /token and /revoke, successful issuances for each client, and sign-in attempts that passed the CSRF checks. A check reads the counter without a change; a
+/// IP at /token and /revoke, successful issuances and introspections for each client, userinfo reads for each user, and sign-in
+/// attempts that passed the CSRF checks. A check reads the counter without a change; a
 /// record takes a permit. Two concurrent requests can pass one check together, so a limit can be exceeded by a few.
 /// </summary>
 internal sealed class ClientRateLimiter : IDisposable
@@ -74,6 +93,11 @@ internal sealed class ClientRateLimiter : IDisposable
     private readonly PartitionedRateLimiter<string> _issuance;
     private readonly PartitionedRateLimiter<string> _login;
     private readonly PartitionedRateLimiter<string> _challenge;
+    private readonly PartitionedRateLimiter<string> _subjects;
+    private readonly PartitionedRateLimiter<string> _introspection;
+    private readonly PartitionedRateLimiter<string> _publicRevocations;
+    private readonly PartitionedRateLimiter<string> _revocations;
+    private readonly PartitionedRateLimiter<string> _publicPushes;
     private readonly RateLimitOptions _options;
 
     public ClientRateLimiter(IOptions<RateLimitOptions> options)
@@ -83,6 +107,11 @@ internal sealed class ClientRateLimiter : IDisposable
         _issuance = Create(_options.ClientIssuance);
         _login = Create(_options.Login);
         _challenge = Create(_options.Challenge);
+        _subjects = Create(_options.UserInfoSubject);
+        _introspection = Create(_options.ClientIntrospection);
+        _publicRevocations = Create(_options.PublicRevocation);
+        _revocations = Create(_options.ClientRevocation);
+        _publicPushes = Create(_options.PublicPush);
     }
 
     /// <summary>
@@ -120,6 +149,54 @@ internal sealed class ClientRateLimiter : IDisposable
     /// <summary>Call after a successful issuance only, so no caller can use up another client's budget.</summary>
     public void RecordIssued(Guid tenantId, string clientId) => _issuance.AttemptAcquire(ClientKey(tenantId, clientId)).Dispose();
 
+    /// <summary>
+    /// Takes one <c>/userinfo</c> permit for this user. Call it only with the subject of a verified token, so nobody
+    /// without the user's token can use up the budget.
+    /// </summary>
+    public bool TryAcquireSubject(Guid tenantId, Guid userId)
+    {
+        using var lease = _subjects.AttemptAcquire(tenantId.ToString("N") + ":" + userId.ToString("N"));
+        return lease.IsAcquired;
+    }
+
+    /// <param name="clientId">The client ID from the request. Only a check, as <see cref="IsClientBlocked"/>.</param>
+    public bool IsIntrospectionBlocked(Guid tenantId, string? clientId) =>
+        clientId is not null && IsExhausted(_introspection, ClientKey(tenantId, clientId));
+
+    /// <summary>Call after a successful introspection only: only a confidential client gets one (D36).</summary>
+    public void RecordIntrospected(Guid tenantId, string clientId) => _introspection.AttemptAcquire(ClientKey(tenantId, clientId)).Dispose();
+
+    /// <summary>Takes one permit for a <c>/revoke</c> request without a client credential.</summary>
+    public bool TryAcquirePublicRevocation(HttpContext context)
+    {
+        using var lease = _publicRevocations.AttemptAcquire(RateLimits.IpKey(context));
+        return lease.IsAcquired;
+    }
+
+    /// <param name="clientId">The client ID from the request. Only a check, as <see cref="IsClientBlocked"/>.</param>
+    public bool IsRevocationBlocked(Guid tenantId, string? clientId) =>
+        clientId is not null && IsExhausted(_revocations, ClientKey(tenantId, clientId));
+
+    /// <summary>Call after a success with a secret or an assertion only.</summary>
+    public void RecordRevoked(Guid tenantId, string clientId) => _revocations.AttemptAcquire(ClientKey(tenantId, clientId)).Dispose();
+
+    /// <summary>Takes one permit for a <c>/par</c> request without a client credential.</summary>
+    public bool TryAcquirePublicPush(HttpContext context)
+    {
+        using var lease = _publicPushes.AttemptAcquire(RateLimits.IpKey(context));
+        return lease.IsAcquired;
+    }
+
+    public TimeSpan PublicPushWindow => _options.PublicPush.Window;
+
+    public TimeSpan PublicRevocationWindow => _options.PublicRevocation.Window;
+
+    public TimeSpan RevocationWindow => _options.ClientRevocation.Window;
+
+    public TimeSpan SubjectWindow => _options.UserInfoSubject.Window;
+
+    public TimeSpan IntrospectionWindow => _options.ClientIntrospection.Window;
+
     public TimeSpan FailureWindow => _options.ClientFailures.Window;
 
     public TimeSpan IssuanceWindow => _options.ClientIssuance.Window;
@@ -130,6 +207,11 @@ internal sealed class ClientRateLimiter : IDisposable
         _issuance.Dispose();
         _login.Dispose();
         _challenge.Dispose();
+        _subjects.Dispose();
+        _introspection.Dispose();
+        _publicRevocations.Dispose();
+        _revocations.Dispose();
+        _publicPushes.Dispose();
     }
 
     private static string ClientKey(Guid tenantId, string clientId) => tenantId.ToString("N") + ":" + clientId;

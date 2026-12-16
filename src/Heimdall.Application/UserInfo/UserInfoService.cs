@@ -40,7 +40,15 @@ public enum TokenScheme
 /// <param name="Scheme">The scheme that the token came with.</param>
 /// <param name="Method">The HTTP method. A DPoP proof must name it in <c>htm</c>.</param>
 /// <param name="DpopProof">The one <c>DPoP</c> header, or null.</param>
-public sealed record UserInfoRequest(string AccessToken, TokenScheme Scheme, string Method, string? DpopProof = null);
+/// <param name="AdmitSubject">
+/// The caller's limit for each user. It gets the subject after every token check passed, before any claim is released. Null: no limit.
+/// </param>
+public sealed record UserInfoRequest(
+    string AccessToken,
+    TokenScheme Scheme,
+    string Method,
+    string? DpopProof = null,
+    Func<Guid, bool>? AdmitSubject = null);
 
 /// <summary>
 /// <c>GET /oauth/v1/userinfo</c> (OpenID Connect Core, section 5.3). The caller sends an access token for the
@@ -55,6 +63,7 @@ public sealed class UserInfoService
 {
     public const string InvalidTokenCode = "invalid_token";
     public const string InsufficientScopeCode = "insufficient_scope";
+    public const string RateLimitedCode = "temporarily_unavailable";
 
     private readonly IAccessTokenValidator _validator;
     private readonly IDpopProofValidator _proofs;
@@ -149,6 +158,12 @@ public sealed class UserInfoService
         if (!token.Scopes.Contains("openid", StringComparer.Ordinal))
         {
             return Result.Failure<UserInfoClaims>(new OAuthError(InsufficientScopeCode, "openid scope missing"));
+        }
+
+        // The permit comes after every token check, so a revoked token or a disabled user's token takes none (#136).
+        if (request.AdmitSubject?.Invoke(userId) == false)
+        {
+            return Result.Failure<UserInfoClaims>(new OAuthError(RateLimitedCode, "subject rate limit"));
         }
 
         // The server maps scopes to claims. A claim that no granted scope allows is never in the response.

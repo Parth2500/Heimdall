@@ -170,6 +170,11 @@ Each entry has `PermitLimit` and `Window` (1 minute by default). The counters ar
 | `Login` | 5 | Sign-in attempts for each IP. A request that the CSRF checks refuse does not count. |
 | `Authorize` | 120 | `/authorize` requests for each IP. |
 | `UserInfo` | 600 | `/userinfo` requests for each IP. |
+| `UserInfoSubject` | 120 | `/userinfo` reads for each user, for a token that passed its checks. |
+| `ClientIntrospection` | 600 | Successful `/introspect` calls for each client. |
+| `PublicRevocation` | 60 | `/revoke` requests of public clients for each IP. |
+| `ClientRevocation` | 300 | Successful `/revoke` calls for each confidential client. |
+| `PublicPush` | 60 | `/par` requests of public clients for each IP. |
 | `Challenge` | 10 per hour | Sign-ups that one IP starts. Each can send an email (D61). |
 | `ClientFailures` | 60 | Failed `/token` and `/revoke` requests for each IP. |
 | `ClientIssuance` | 300 | Successful token issuances for each client. |

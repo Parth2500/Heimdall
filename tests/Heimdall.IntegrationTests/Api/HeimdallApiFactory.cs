@@ -47,6 +47,9 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
 
     public FakeTimeProvider Time { get; }
 
+    /// <summary>Settings that replace the test defaults. Set them before the first request.</summary>
+    public Dictionary<string, string?> Settings { get; } = [];
+
     public SigningKeyOptions KeyOptions => Services.GetRequiredService<SigningKeyOptions>();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -66,6 +69,11 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
             ["Heimdall:RateLimits:Authorize:PermitLimit"] = "1000",
             ["Heimdall:RateLimits:ClientFailures:PermitLimit"] = "1000",
             ["Heimdall:RateLimits:ClientIssuance:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:UserInfoSubject:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:ClientIntrospection:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:PublicRevocation:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:ClientRevocation:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:PublicPush:PermitLimit"] = "1000",
 
             // The smallest allowed Argon2id parameters keep the tests fast.
             ["Heimdall:PasswordHashing:MemoryKiB"] = "19456",
@@ -73,6 +81,7 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
             // A small stand-in for the Angular build, so the tests do not need Node.js.
             ["Heimdall:Ui:AccountDirectory"] = AccountFixture.Directory,
         }));
+        builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(Settings));
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<TimeProvider>(Time);
