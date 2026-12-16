@@ -16,7 +16,7 @@ public partial class LayerRulesTests
     [Theory]
     [InlineData("Heimdall.Domain", new string[0])]
     [InlineData("Heimdall.Application", new[] { "Heimdall.Domain", "Microsoft.Extensions.DependencyInjection.Abstractions" })]
-    [InlineData("Heimdall.AspNetCore", new[] { "Microsoft.AspNetCore.App", "Microsoft.AspNetCore.Authentication.JwtBearer", "Microsoft.Bcl.Cryptography" })]
+    [InlineData("Heimdall.AspNetCore", new[] { "Microsoft.AspNetCore.App", "Microsoft.AspNetCore.Authentication.JwtBearer", "Microsoft.AspNetCore.Authentication.OpenIdConnect", "Microsoft.Bcl.Cryptography" })]
     public void Inner_layer_project_names_only_what_it_may(string project, string[] allowed)
     {
         var file = XDocument.Load(Path.Combine(Root, "src", project, project + ".csproj"));

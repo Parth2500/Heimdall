@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Claims;
+using Heimdall.AspNetCore;
 using Heimdall.IntegrationTests.Api;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Heimdall.IntegrationTests.Interop;
 
@@ -18,7 +20,7 @@ namespace Heimdall.IntegrationTests.Interop;
 /// Interop with a certified library (issue #21): the ASP.NET Core OpenID Connect handler, as a relying party on its own
 /// test server, signs in through Heimdall and out again. The handler does every protocol step itself: discovery, PAR
 /// (it pushes when discovery lists the endpoint), PKCE, state, nonce, the code redemption, the ID token check against
-/// the JWKS, and RP-initiated logout.
+/// the JWKS, and RP-initiated logout. The same trips run with <c>AddHeimdallOpenIdConnect</c> of the .NET package (#43).
 /// </summary>
 [Collection(PostgresGroup.Name)]
 public sealed class AspNetCoreOidcInteropTests
@@ -35,18 +37,33 @@ public sealed class AspNetCoreOidcInteropTests
     }
 
     /// <summary>A minimal app with the cookie scheme and the OpenID Connect handler, wired to Heimdall's test server.</summary>
-    private static async Task<WebApplication> StartRelyingPartyAsync(HeimdallApiFactory heimdall, TestTenant tenant, PushedAuthorizationBehavior par)
+    private static async Task<WebApplication> StartRelyingPartyAsync(HeimdallApiFactory heimdall, TestTenant tenant, PushedAuthorizationBehavior par, bool package)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
-        builder.Services
+        var authentication = builder.Services
             .AddAuthentication(options =>
             {
                 options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                 options.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
             })
-            .AddCookie()
-            .AddOpenIdConnect(options =>
+            .AddCookie();
+
+        // Every call to Heimdall goes to its in-memory test server, with the tenant's host name.
+        void Common(OpenIdConnectOptions options)
+        {
+            options.PushedAuthorizationBehavior = par;
+            options.Scope.Add("offline_access");
+            options.Backchannel = new HttpClient(heimdall.Server.CreateHandler());
+        }
+
+        if (package)
+        {
+            authentication.AddHeimdallOpenIdConnect(tenant.Issuer, "web-app", clientSecret: null, Common);
+        }
+        else
+        {
+            authentication.AddOpenIdConnect(options =>
             {
                 options.Authority = tenant.Issuer;
                 options.ClientId = "web-app";
@@ -55,16 +72,13 @@ public sealed class AspNetCoreOidcInteropTests
                 // Heimdall returns the code in the query only. The handler asks for form_post by default.
                 options.ResponseMode = "query";
                 options.UsePkce = true;
-                options.PushedAuthorizationBehavior = par;
                 options.Scope.Clear();
                 options.Scope.Add("openid");
-                options.Scope.Add("offline_access");
                 options.SaveTokens = true;
                 options.MapInboundClaims = false;
-
-                // Every call to Heimdall goes to its in-memory test server, with the tenant's host name.
-                options.Backchannel = new HttpClient(heimdall.Server.CreateHandler());
+                Common(options);
             });
+        }
 
         builder.Services.AddAuthorization();
 
@@ -102,7 +116,7 @@ public sealed class AspNetCoreOidcInteropTests
         }
     }
 
-    private async Task<Setup> SetUpAsync(PushedAuthorizationBehavior par = PushedAuthorizationBehavior.UseIfAvailable)
+    private async Task<Setup> SetUpAsync(PushedAuthorizationBehavior par = PushedAuthorizationBehavior.UseIfAvailable, bool package = false)
     {
         var heimdall = new HeimdallApiFactory(_postgres);
         var tenant = await heimdall.AddTenantAsync();
@@ -117,7 +131,7 @@ public sealed class AspNetCoreOidcInteropTests
             Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         }
 
-        var rp = await StartRelyingPartyAsync(heimdall, tenant, par);
+        var rp = await StartRelyingPartyAsync(heimdall, tenant, par, package);
 
         // The relying party keeps its own cookies, as a browser keeps them for its origin.
         var rpClient = new HttpClient(new CookieContainerHandler { InnerHandler = rp.GetTestServer().CreateHandler() }) { BaseAddress = new Uri(RelyingParty) };
@@ -159,11 +173,13 @@ public sealed class AspNetCoreOidcInteropTests
     }
 
     [DockerTheory]
-    [InlineData(PushedAuthorizationBehavior.UseIfAvailable)]
-    [InlineData(PushedAuthorizationBehavior.Disable)]
-    public async Task Handler_signs_in_with_and_without_par(PushedAuthorizationBehavior par)
+    [InlineData(PushedAuthorizationBehavior.UseIfAvailable, false)]
+    [InlineData(PushedAuthorizationBehavior.Disable, false)]
+    [InlineData(PushedAuthorizationBehavior.UseIfAvailable, true)]
+    [InlineData(PushedAuthorizationBehavior.Disable, true)]
+    public async Task Handler_signs_in_with_and_without_par(PushedAuthorizationBehavior par, bool package)
     {
-        await using var setup = await SetUpAsync(par);
+        await using var setup = await SetUpAsync(par, package);
 
         using var page = await SignInAsync(setup);
 
@@ -173,14 +189,49 @@ public sealed class AspNetCoreOidcInteropTests
         Assert.Matches("^[A-Za-z0-9_-]{22}$", claims["sid"]);
         Assert.True(Guid.TryParse(claims["sub"], out _));
 
+        if (package)
+        {
+            // The package keeps amr, so an app can require a passkey.
+            Assert.Equal("pwd", claims["amr"]);
+        }
+
         // SaveTokens keeps the refresh token, because the scope has offline_access.
         Assert.Equal(43, (await setup.RpClient.GetStringAsync("/refresh-token")).Length);
     }
 
-    [DockerFact]
-    public async Task Handler_signs_out_of_heimdall_with_its_id_token()
+    [Fact]
+    public void Package_settings_hold_when_the_caller_loosens_them()
     {
-        await using var setup = await SetUpAsync();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAuthentication().AddHeimdallOpenIdConnect("https://acme.example.com", "web-app", null, options =>
+        {
+            options.ResponseType = "id_token";
+            options.ResponseMode = "form_post";
+            options.UsePkce = false;
+            options.TokenValidationParameters.ValidateAudience = false;
+            options.TokenValidationParameters.ValidateIssuer = false;
+            options.ProtocolValidator.RequireNonce = false;
+        });
+        using var provider = services.BuildServiceProvider();
+
+        var set = provider.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get(OpenIdConnectDefaults.AuthenticationScheme);
+
+        Assert.Equal("code", set.ResponseType);
+        Assert.Equal("query", set.ResponseMode);
+        Assert.True(set.UsePkce);
+        Assert.True(set.ProtocolValidator.RequireNonce);
+        Assert.True(set.TokenValidationParameters.ValidateAudience);
+        Assert.True(set.TokenValidationParameters.ValidateIssuer);
+        Assert.Equal(["openid"], set.Scope);
+    }
+
+    [DockerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handler_signs_out_of_heimdall_with_its_id_token(bool package)
+    {
+        await using var setup = await SetUpAsync(package: package);
         using (await SignInAsync(setup))
         {
         }

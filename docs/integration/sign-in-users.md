@@ -221,6 +221,28 @@ Your library must check these items. Do not skip any of them.
 
 The ID token has these claims: `iss`, `sub`, `aud`, `iat`, `exp`, `auth_time`, `amr`, `sid`, and `nonce` (if you sent one). `amr` is `["pwd"]` for a password sign-in and `["pop","mfa"]` for a passkey sign-in (RFC 8176). It has no `email` claim. Get the email address from [`/userinfo`](endpoint-reference.md#get-or-post-oauthv1userinfo).
 
+## ASP.NET Core with `Heimdall.AspNetCore`
+
+A server-rendered .NET app needs no code for the steps above. Add a project reference to `src/Heimdall.AspNetCore`. It is not on NuGet yet.
+
+```csharp
+builder.Services
+    .AddAuthentication(options =>
+    {
+        options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
+    })
+    .AddCookie()
+    .AddHeimdallOpenIdConnect("https://acme.example.com", "orders-web", clientSecret, options =>
+    {
+        options.Scope.Add("email");
+    });
+```
+
+The redirect URI is `/signin-oidc` on your app, and the post-logout redirect URI is `/signout-callback-oidc`. Register both. To sign out, call `SignOutAsync` for both schemes.
+
+The package does not receive back-channel logouts. Your cookie stays valid after a sign-out from another app, until it expires.
+
 ## Passkeys
 
 A user can sign in to Heimdall with a passkey or with a password. Your app sends the same requests for both. You change no code.
