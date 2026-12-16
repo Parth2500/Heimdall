@@ -160,6 +160,7 @@ Heimdall deletes the row in the same transaction that inserts the code. If two r
 | `scope` | text | The approved scope. |
 | `code_challenge` | text | |
 | `nonce`, `auth_time` | | For the ID token. |
+| `method` | text | `password` or `passkey`, from the session (D89). The ID token reports it as `amr`. |
 | `family_id` | uuid, null | Set at redemption. This is the link from a code to its family. Foreign key with `ON DELETE SET NULL`, added with the `token_families` table. |
 | `created_at`, `expires_at` | timestamptz | `expires_at` is `created_at` plus 5 minutes. |
 | `redeemed_at` | timestamptz, null | |
@@ -208,6 +209,7 @@ A token is valid when `used_at IS NULL` and its family is not revoked or expired
 | `tenant_id`, `user_id` | uuid | |
 | `created_at`, `last_seen_at` | timestamptz | |
 | `auth_time` | timestamptz | For `max_age`. |
+| `method` | text | The method of the latest sign-in: `password` (default) or `passkey` (D89). |
 | `absolute_expires_at` | timestamptz | |
 | `revoked_at` | timestamptz, null | |
 

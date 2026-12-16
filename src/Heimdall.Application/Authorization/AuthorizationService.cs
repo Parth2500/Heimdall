@@ -654,7 +654,8 @@ public sealed class AuthorizationService
             session.Session.AuthTime,
             now,
             session.Session.Sid,
-            request.DpopKeyThumbprint);
+            request.DpopKeyThumbprint,
+            session.Session.Method);
 
         _store.AddCode(authorizationCode);
         if (stored)

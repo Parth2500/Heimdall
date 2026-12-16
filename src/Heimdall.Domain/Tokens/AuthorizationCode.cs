@@ -39,8 +39,10 @@ public sealed class AuthorizationCode
         DateTimeOffset authTime,
         DateTimeOffset createdAt,
         string? dpopKeyThumbprint,
-        string sid)
+        string sid,
+        SignInMethod method)
     {
+        Method = method;
         Id = id;
         TenantId = tenantId;
         ClientPk = clientPk;
@@ -78,6 +80,9 @@ public sealed class AuthorizationCode
 
     public DateTimeOffset AuthTime { get; }
 
+    /// <summary>How the session of this code signed in (D89).</summary>
+    public SignInMethod Method { get; }
+
     public DateTimeOffset CreatedAt { get; }
 
     public DateTimeOffset ExpiresAt { get; }
@@ -112,7 +117,8 @@ public sealed class AuthorizationCode
         DateTimeOffset authTime,
         DateTimeOffset now,
         string sid,
-        string? dpopKeyThumbprint = null)
+        string? dpopKeyThumbprint = null,
+        SignInMethod method = SignInMethod.Password)
     {
         Guard.NotEmpty(id, nameof(id));
         SessionSid.Require(sid, nameof(sid));
@@ -138,7 +144,8 @@ public sealed class AuthorizationCode
             authTime,
             now,
             dpopKeyThumbprint is null ? null : KeyThumbprint.Require(dpopKeyThumbprint, nameof(dpopKeyThumbprint)),
-            sid);
+            sid,
+            method);
     }
 
     /// <summary>Marks the code as used. A used code is reported before an expired one, because reuse is an attack signal.</summary>

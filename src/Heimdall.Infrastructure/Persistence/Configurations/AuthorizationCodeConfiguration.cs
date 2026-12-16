@@ -1,4 +1,5 @@
 using Heimdall.Domain.Clients;
+using Heimdall.Domain.Sessions;
 using Heimdall.Domain.Tenants;
 using Heimdall.Domain.Tokens;
 using Heimdall.Domain.Users;
@@ -32,6 +33,9 @@ internal sealed class AuthorizationCodeConfiguration : IEntityTypeConfiguration<
         builder.Property(c => c.CodeChallenge).HasMaxLength(43).IsFixedLength().IsRequired();
         builder.Property(c => c.Nonce).HasMaxLength(AuthorizationRequest.MaxClientValueLength);
         builder.Property(c => c.AuthTime);
+
+        // D89. The database default keeps inserts of an older server valid during a rolling update.
+        builder.Property(c => c.Method).HasConversion(new SnakeCaseEnumConverter<SignInMethod>()).HasMaxLength(16).HasDefaultValueSql("'password'");
         builder.Property(c => c.CreatedAt);
         builder.Property(c => c.ExpiresAt);
         builder.Property(c => c.RedeemedAt);

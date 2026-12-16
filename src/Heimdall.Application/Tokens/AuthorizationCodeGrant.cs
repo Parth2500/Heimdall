@@ -275,7 +275,7 @@ public sealed class AuthorizationCodeGrant
         {
             idToken = await _signer.SignIdTokenAsync(
                 context.Tenant.Id,
-                new IdTokenClaims(context.Issuer, code.UserId.ToString(), client.ClientId, now, now + lifetimes.AccessToken, code.AuthTime, code.Nonce, code.Sid),
+                new IdTokenClaims(context.Issuer, code.UserId.ToString(), client.ClientId, now, now + lifetimes.AccessToken, code.AuthTime, code.Nonce, code.Sid, code.Method),
                 cancellationToken).ConfigureAwait(false);
         }
 

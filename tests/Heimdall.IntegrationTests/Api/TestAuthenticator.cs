@@ -23,6 +23,8 @@ internal sealed class TestAuthenticator : IDisposable
 
     public bool VerifiesUser { get; init; } = true;
 
+    private byte[] _userHandle = [];
+
     public void Dispose() => _key.Dispose();
 
     /// <summary>The JSON that the page sends after <c>navigator.credentials.create</c>.</summary>
@@ -30,6 +32,7 @@ internal sealed class TestAuthenticator : IDisposable
     {
         var clientData = ClientData("webauthn.create", options.GetProperty("challenge").GetString()!, origin);
         var rpId = options.GetProperty("rp").GetProperty("id").GetString()!;
+        _userHandle = Base64Url.DecodeFromChars(options.GetProperty("user").GetProperty("id").GetString()!);
 
         var attestation = new CborWriter();
         attestation.WriteStartMap(3);
@@ -39,7 +42,7 @@ internal sealed class TestAuthenticator : IDisposable
         attestation.WriteStartMap(0);
         attestation.WriteEndMap();
         attestation.WriteTextString("authData");
-        attestation.WriteByteString(AuthenticatorData(rpId, AttestedCredential, AttestedData()));
+        attestation.WriteByteString(AuthenticatorData(rpId, AttestedCredential, 0, AttestedData()));
         attestation.WriteEndMap();
 
         var id = Base64Url.EncodeToString(CredentialId);
@@ -57,16 +60,40 @@ internal sealed class TestAuthenticator : IDisposable
         });
     }
 
+    /// <summary>The JSON that the page sends after <c>navigator.credentials.get</c>.</summary>
+    public JsonElement Get(JsonElement options, string origin, uint counter = 0, byte[]? userHandle = null)
+    {
+        var clientData = ClientData("webauthn.get", options.GetProperty("challenge").GetString()!, origin);
+        var data = AuthenticatorData(options.GetProperty("rpId").GetString()!, 0, counter, []);
+        byte[] signed = [.. data, .. SHA256.HashData(clientData)];
+
+        var id = Base64Url.EncodeToString(CredentialId);
+        return JsonSerializer.SerializeToElement(new
+        {
+            id,
+            rawId = id,
+            type = "public-key",
+            response = new
+            {
+                authenticatorData = Base64Url.EncodeToString(data),
+                clientDataJSON = Base64Url.EncodeToString(clientData),
+                signature = Base64Url.EncodeToString(_key.SignData(signed, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)),
+                userHandle = Base64Url.EncodeToString(userHandle ?? _userHandle),
+            },
+            clientExtensionResults = new { },
+        });
+    }
+
     private static byte[] ClientData(string type, string challenge, string origin) =>
         Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { type, challenge, origin, crossOrigin = false }));
 
-    private byte[] AuthenticatorData(string rpId, byte extraFlags, byte[] tail)
+    private byte[] AuthenticatorData(string rpId, byte extraFlags, uint counter, byte[] tail)
     {
         var flags = (byte)(UserPresent | extraFlags | (VerifiesUser ? UserVerified : 0));
         var data = new byte[37 + tail.Length];
         SHA256.HashData(Encoding.UTF8.GetBytes(rpId), data);
         data[32] = flags;
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(33), 0);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(33), counter);
         tail.CopyTo(data.AsSpan(37));
         return data;
     }

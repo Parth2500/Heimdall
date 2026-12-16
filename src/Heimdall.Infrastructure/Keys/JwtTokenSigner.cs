@@ -1,3 +1,4 @@
+using Heimdall.Domain.Sessions;
 using System.Buffers;
 using System.Buffers.Text;
 using System.Text;
@@ -138,6 +139,15 @@ internal sealed class JwtTokenSigner : ITokenSigner
         writer.WriteNumber("iat", claims.IssuedAt.ToUnixTimeSeconds());
         writer.WriteNumber("exp", claims.ExpiresAt.ToUnixTimeSeconds());
         writer.WriteNumber("auth_time", claims.AuthTime.ToUnixTimeSeconds());
+
+        // RFC 8176. Not hwk: Heimdall cannot prove that the key is in hardware (D89).
+        writer.WriteStartArray("amr");
+        foreach (var value in claims.Method == SignInMethod.Passkey ? (string[])["pop", "user"] : ["pwd"])
+        {
+            writer.WriteStringValue(value);
+        }
+
+        writer.WriteEndArray();
         if (claims.Nonce is { } nonce)
         {
             writer.WriteString("nonce", nonce);

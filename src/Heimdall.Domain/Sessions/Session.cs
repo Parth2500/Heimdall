@@ -20,8 +20,10 @@ public sealed class Session
         Guid tenantId,
         Guid userId,
         DateTimeOffset createdAt,
-        DateTimeOffset absoluteExpiresAt)
+        DateTimeOffset absoluteExpiresAt,
+        SignInMethod method)
     {
+        Method = method;
         IdHash = idHash;
         Sid = sid;
         TenantId = tenantId;
@@ -50,19 +52,22 @@ public sealed class Session
 
     public DateTimeOffset AbsoluteExpiresAt { get; }
 
+    /// <summary>The method of the latest sign-in (D89).</summary>
+    public SignInMethod Method { get; private init; }
+
     public DateTimeOffset? RevokedAt { get; private set; }
 
     /// <summary>
     /// Starts a session after a successful sign-in. The caller creates a new ID and a new <c>sid</c> each time (D13, D29).
     /// </summary>
-    public static Session Start(TokenHash idHash, string sid, Guid tenantId, Guid userId, TimeSpan absoluteLifetime, DateTimeOffset now)
+    public static Session Start(TokenHash idHash, string sid, Guid tenantId, Guid userId, TimeSpan absoluteLifetime, DateTimeOffset now, SignInMethod method = SignInMethod.Password)
     {
         SessionSid.Require(sid, nameof(sid));
         Guard.NotEmpty(tenantId, nameof(tenantId));
         Guard.NotEmpty(userId, nameof(userId));
         Guard.Positive(absoluteLifetime, nameof(absoluteLifetime));
 
-        return new Session(idHash, sid, tenantId, userId, now, now + absoluteLifetime);
+        return new Session(idHash, sid, tenantId, userId, now, now + absoluteLifetime, method);
     }
 
     /// <summary>
@@ -88,7 +93,7 @@ public sealed class Session
     /// secret known before this sign-in is worthless (D13). The <c>sid</c> stays, so the token families of the session
     /// stay linked to a session that a sign-out can end (D33). The absolute lifetime starts again.
     /// </summary>
-    public Session Reauthenticate(TokenHash newIdHash, TimeSpan absoluteLifetime, DateTimeOffset now)
+    public Session Reauthenticate(TokenHash newIdHash, TimeSpan absoluteLifetime, DateTimeOffset now, SignInMethod method = SignInMethod.Password)
     {
         Guard.Positive(absoluteLifetime, nameof(absoluteLifetime));
         if (RevokedAt is not null)
@@ -101,7 +106,7 @@ public sealed class Session
             throw new DomainException("A sign-in needs a new session ID.");
         }
 
-        return new Session(newIdHash, Sid, TenantId, UserId, CreatedAt, now + absoluteLifetime)
+        return new Session(newIdHash, Sid, TenantId, UserId, CreatedAt, now + absoluteLifetime, method)
         {
             AuthTime = now,
             LastSeenAt = now,

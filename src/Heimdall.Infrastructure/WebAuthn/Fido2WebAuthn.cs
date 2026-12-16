@@ -63,8 +63,74 @@ internal sealed partial class Fido2WebAuthn : IWebAuthn
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "A WebAuthn registration did not verify.")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A WebAuthn answer did not verify.")]
     private partial void LogRefused(Exception exception);
+
+    public string AssertionOptions(RelyingParty relyingParty, byte[] challenge) => SignInOptions(relyingParty, challenge).ToJson();
+
+    public byte[]? ReadCredentialId(string credentialJson) => ReadAssertion(credentialJson)?.RawId;
+
+    public async Task<VerifiedAssertion?> VerifyAssertionAsync(
+        RelyingParty relyingParty, byte[] challenge, Passkey passkey, string credentialJson, CancellationToken cancellationToken)
+    {
+        var response = ReadAssertion(credentialJson);
+        var userHandle = passkey.UserId.ToByteArray();
+
+        // A discoverable credential names its user. A missing or a different user handle is refused.
+        if (response?.Response?.UserHandle is not { } handle || !handle.AsSpan().SequenceEqual(userHandle))
+        {
+            return null;
+        }
+
+        try
+        {
+            var result = await Library(relyingParty).MakeAssertionAsync(
+                new MakeAssertionParams
+                {
+                    AssertionResponse = response,
+                    OriginalOptions = SignInOptions(relyingParty, challenge),
+                    StoredPublicKey = passkey.PublicKey,
+
+                    // Zero turns off the counter check of the library, so that the store can refuse and audit it (D87).
+                    StoredSignatureCounter = 0,
+                    IsUserHandleOwnerOfCredentialIdCallback = (args, _) =>
+                        Task.FromResult(args.UserHandle.AsSpan().SequenceEqual(userHandle)),
+                },
+                cancellationToken).ConfigureAwait(false);
+            return new VerifiedAssertion(result.SignCount, result.IsBackedUp);
+        }
+#pragma warning disable CA1031 // The answer is from the caller. The library throws several types for a bad one.
+        catch (Exception exception) when (exception is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            LogRefused(exception);
+            return null;
+        }
+    }
+
+    private static AuthenticatorAssertionRawResponse? ReadAssertion(string credentialJson)
+    {
+        try
+        {
+            var response = JsonSerializer.Deserialize<AuthenticatorAssertionRawResponse>(credentialJson);
+            return response?.RawId is { Length: > 0 and <= Passkey.MaxCredentialIdLength } ? response : null;
+        }
+        catch (Exception exception) when (exception is JsonException or FormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static AssertionOptions SignInOptions(RelyingParty relyingParty, byte[] challenge)
+    {
+        var options = Library(relyingParty).GetAssertionOptions(new GetAssertionOptionsParams
+        {
+            AllowedCredentials = [],
+            UserVerification = UserVerificationRequirement.Required,
+        });
+        options.Challenge = challenge;
+        return options;
+    }
 
     private static Fido2 Library(RelyingParty relyingParty) => new(new Fido2Configuration
     {

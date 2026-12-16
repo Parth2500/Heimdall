@@ -82,7 +82,7 @@ public sealed class PasskeyRegistration
                 _time.GetUtcNow()),
             cancellationToken).ConfigureAwait(false);
 
-        var options = _webAuthn.CreationOptions(RelyingPartyOf(context), account.User, challenge, [.. existing.Select(p => p.CredentialId)]);
+        var options = _webAuthn.CreationOptions(RelyingParty.Of(context), account.User, challenge, [.. existing.Select(p => p.CredentialId)]);
         return new RegistrationOptionsResult(PasskeyFailure.None, challengeId, options);
     }
 
@@ -122,7 +122,7 @@ public sealed class PasskeyRegistration
 
         var user = account.User;
         var credential = await _webAuthn
-            .VerifyRegistrationAsync(RelyingPartyOf(context), user, challenge.Challenge, [.. existing.Select(p => p.CredentialId)], credentialJson, cancellationToken)
+            .VerifyRegistrationAsync(RelyingParty.Of(context), user, challenge.Challenge, [.. existing.Select(p => p.CredentialId)], credentialJson, cancellationToken)
             .ConfigureAwait(false);
         if (credential is null)
         {
@@ -171,9 +171,6 @@ public sealed class PasskeyRegistration
             cancellationToken).ConfigureAwait(false);
         return PasskeyFailure.None;
     }
-
-    private static RelyingParty RelyingPartyOf(RequestContext context) =>
-        new(context.Tenant.Host, context.Issuer, context.Tenant.Name);
 
     private async Task<(PasskeyFailure Failure, ListedSession? Account, IReadOnlyList<Passkey> Existing)> AllowedAsync(
         RequestContext context, string? cookie, string? sid, CancellationToken cancellationToken)

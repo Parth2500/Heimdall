@@ -44,10 +44,11 @@ internal sealed class EfSessionStore : ISessionStore
         var authTime = reauthenticated.AuthTime;
         var lastSeenAt = reauthenticated.LastSeenAt;
         var absoluteExpiresAt = reauthenticated.AbsoluteExpiresAt;
+        var method = reauthenticated.Method == SignInMethod.Passkey ? "passkey" : "password";
         var rows = await _db.Database.ExecuteSqlAsync(
             $"""
             UPDATE sessions
-            SET id_hash = {newHash}, auth_time = {authTime}, last_seen_at = {lastSeenAt}, absolute_expires_at = {absoluteExpiresAt}
+            SET method = {method}, id_hash = {newHash}, auth_time = {authTime}, last_seen_at = {lastSeenAt}, absolute_expires_at = {absoluteExpiresAt}
             WHERE tenant_id = {tenantId} AND id_hash = {oldHash} AND revoked_at IS NULL
             """,
             cancellationToken).ConfigureAwait(false);
