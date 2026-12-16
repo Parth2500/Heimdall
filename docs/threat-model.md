@@ -171,12 +171,13 @@ Additional decisions for the account choice (#41). The design note is `docs/acco
 | STRIDE | Threat | Mitigation |
 |---|---|---|
 | Spoofing | A rogue client registers a redirect URI that looks like a real one. | Heimdall compares redirect URIs by exact match. It allows no wildcards. An admin must approve each client registration. |
+| Spoofing | Another program on the same computer listens on a loopback port and receives the code of a native app (D78). | The program cannot redeem the code without the PKCE verifier (D2). The token request must send the same redirect URI, port included. |
 | Tampering | An attacker changes the `code_challenge` on the network. | TLS (D1). PKCE also stops a man-in-the-middle from using a stolen code. |
 | Repudiation | A user says they did not grant consent. | Heimdall writes `consent.granted` or `consent.denied` for each decision, with the user, client, scope, IP, and correlation ID. Persisted consent records are in D68 to D77 (approved, DR-018). |
 | Information disclosure | A code leaks through browser history, the referrer header, or logs. | A code is single-use and expires after 5 minutes. Heimdall never writes a full code to a log (D7). |
 | Denial of service | A flood of `/authorize` requests uses all database resources. | Rate limit for each IP and each `client_id`. |
 | Elevation of privilege | A client requests more scope than it is allowed. | Heimdall checks the requested scope on the server against the `AllowedScopes` of the client. It refuses extra scope. It does not reduce it. |
-| Tampering | Open redirect: an attacker puts an unregistered `redirect_uri` in the link, so an error carries the user to the attacker's site. | Until `client_id` and `redirect_uri` pass the exact-match check, Heimdall shows its own error and never redirects (RFC 6749, section 4.1.2.1). A repeated parameter also gets this error. |
+| Tampering | Open redirect: an attacker puts an unregistered `redirect_uri` in the link, so an error carries the user to the attacker's site. | Until `client_id` and `redirect_uri` pass the match check (exact, except D78), Heimdall shows its own error and never redirects (RFC 6749, section 4.1.2.1). A repeated parameter also gets this error. |
 | Spoofing | Mix-up: a client that uses several servers sends a code to the wrong one. | Every redirect from `/authorize` carries `iss`, on success and on error (RFC 9207, D9). |
 | Tampering | The browser changes the request between login and the code. | Heimdall stores the checked request. The login page and the resume step get only the request ID. One request gives one code, enforced by the `DELETE` in the code transaction. |
 | Spoofing | With several accounts in the browser, a client gets the code of an account that the user did not intend. | Heimdall never guesses between accounts. It uses the user's choice, a valid hint, or the single session (D51). |
@@ -296,6 +297,7 @@ Context, as of 2026-12-05:
 | D75 | Each approval and each revocation goes to the audit log: `consent.granted` and `consent.revoked`, with the client, the scopes, and the number of families revoked. (C8) | A user may say they did not allow or did not remove the access. |
 | D76 | Two approvals at the same time for one user and client end with one row. The second save reads the row, adds its scopes, and saves again. (C9) | A lost update only means that the user sees the page once more. |
 | D77 | Consent applies to a client with `require_consent`, or to a request with `prompt=consent`. A client with no `require_consent` never writes a row. (C10) | The client of an operator needs no approval of each user. |
+| D78 | A redirect URI that a public client registers as `http://127.0.0.1` or `http://[::1]` with no port matches the same URI with any port from 1 to 65535. Every other part stays an exact string match. `localhost`, confidential clients, and post-logout redirect URIs have no exception. | A native app gets its port from the operating system at run time (RFC 8252, section 7.3; DR-019). |
 
 | STRIDE | Threat | Mitigation |
 |---|---|---|
@@ -497,7 +499,7 @@ Decisions for this area:
 |---|---|---|
 | D15 | Settings have three layers: platform defaults, tenant settings, and client settings. The most specific layer wins. Each layer must stay inside the limits of the layer above. | A tenant or client cannot weaken a platform rule. |
 | D16 | The platform sets a minimum and a maximum for each setting. Heimdall rejects a value outside the range when the admin saves it. | Misconfiguration cannot create an insecure policy. |
-| D17 | These rules have no setting: PKCE with `S256`, `RS256` only, exact-match redirect URIs, family revocation on reuse, no grace window, and hashing at rest. | The weakest client must not set the security of all clients. |
+| D17 | These rules have no setting: PKCE with `S256`, `RS256` only, exact-match redirect URIs (one exception, D78), family revocation on reuse, no grace window, and hashing at rest. | The weakest client must not set the security of all clients. |
 | D18 | The login session lifetime is a tenant setting. A client cannot lengthen it. A client can make it shorter with `max_age`. | The session cookie is shared by all clients of a tenant (single sign-on). |
 | D19 | Each tenant has its own issuer URL, user pool, clients, and signing keys. Each token carries the tenant's `iss`. | A token from tenant A must not be valid in tenant B. |
 | D20 | Every tenant-owned table has a `TenantId` column. Each unique index includes `TenantId`. EF Core global query filters apply `TenantId` to every query. PostgreSQL row-level security is a second layer. | One missed filter must not expose another tenant's data. |

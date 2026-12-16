@@ -38,6 +38,7 @@ The database enforces the most important rules a second time (unique indexes, ch
 | A client with the `authorization_code` grant needs at least one redirect URI. | |
 | A redirect URI is absolute, uses `https` (plain `http` only for loopback), and has no wildcard, fragment, or user information. | RFC 9700 |
 | A redirect URI matches by exact ordinal string. No normalization, no prefix match. | `/authorize`, Spoofing |
+| One exception: a public client's `http://127.0.0.1` or `http://[::1]` URI with no port matches any port. | D78 |
 | The browser origins of a client are the origins of its `https` redirect URIs, in the browser's format. Only an active public client has them. | D23 |
 | A new client is `pending` until an admin approves it. Approval does not enable a disabled client. | `/authorize`, Spoofing |
 | Token lifetimes: the client value wins, and the tenant value applies if the client has none. The result must have idle not longer than absolute. | D15 |

@@ -238,10 +238,13 @@ public sealed class Client
     }
 
     /// <summary>
-    /// Compares by exact string match. No normalization, no wildcards, no prefix match (RFC 9700).
+    /// Compares by exact string match. No normalization, no wildcards, no prefix match (RFC 9700). One exception (D78):
+    /// a public client's loopback URI that is registered without a port matches any port.
     /// </summary>
     public bool IsRedirectUriAllowed(string? redirectUri) =>
-        redirectUri is not null && _redirectUris.Contains(redirectUri, StringComparer.Ordinal);
+        redirectUri is not null
+        && (_redirectUris.Contains(redirectUri, StringComparer.Ordinal)
+            || (Type == ClientType.Public && _redirectUris.Any(registered => RedirectUriRules.MatchesAnyLoopbackPort(registered, redirectUri))));
 
     /// <summary>
     /// D37: the client may see an access token at introspection when the token's audience is one that it serves, or the

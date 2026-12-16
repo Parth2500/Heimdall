@@ -200,6 +200,49 @@ public class ClientTests
         Assert.False(client.IsRedirectUriAllowed(candidate));
     }
 
+    [Theory]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:51004/callback")]
+    [InlineData("http://[::1]/callback?tab=1", "http://[::1]:1/callback?tab=1")]
+    [InlineData("http://127.0.0.1", "http://127.0.0.1:65535")]
+    [InlineData("http://127.0.0.1?x=1", "http://127.0.0.1:5000?x=1")]
+    public void Public_client_loopback_redirect_uri_matches_any_port(string registered, string requested)
+    {
+        var client = CreateClient(ClientType.Public, redirectUris: [registered]);
+
+        Assert.True(client.IsRedirectUriAllowed(requested));
+    }
+
+    [Theory]
+    [InlineData("http://localhost/callback", "http://localhost:51004/callback")]
+    [InlineData("http://127.0.0.1:8080/callback", "http://127.0.0.1:51004/callback")]
+    [InlineData("http://127.0.0.10/callback", "http://127.0.0.10:51004/callback")]
+    [InlineData("https://127.0.0.1/callback", "https://127.0.0.1:51004/callback")]
+    [InlineData("http://127.0.0.1/callback", "http://127.1:51004/callback")]
+    [InlineData("http://[::1]/callback", "http://[0:0:0:0:0:0:0:1]:51004/callback")]
+    [InlineData("http://127.0.0.1/callback", "HTTP://127.0.0.1:51004/callback")]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:51004/other")]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:51004/callback/")]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:51004/callback?x=1")]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:8080@evil.example/callback")]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:/callback")]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:0/callback")]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:65536/callback")]
+    [InlineData("http://127.0.0.1/callback", "http://127.0.0.1:000080/callback")]
+    public void Loopback_port_rule_refuses_near_misses(string registered, string requested)
+    {
+        var client = CreateClient(ClientType.Public, redirectUris: [registered]);
+
+        Assert.False(client.IsRedirectUriAllowed(requested));
+    }
+
+    [Fact]
+    public void Confidential_client_keeps_the_exact_port()
+    {
+        var client = CreateClient(redirectUris: ["http://127.0.0.1/callback"]);
+
+        Assert.False(client.IsRedirectUriAllowed("http://127.0.0.1:51004/callback"));
+    }
+
     [Fact]
     public void Scope_with_white_space_is_rejected()
     {

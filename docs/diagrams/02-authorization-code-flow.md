@@ -18,7 +18,7 @@ sequenceDiagram
     end
     C->>B: Redirect to /authorize
     B->>H: GET /authorize (client_id, redirect_uri, scope, state, code_challenge, optional dpop_jkt)
-    H->>DB: Load client, check redirect_uri (exact match), check scope
+    H->>DB: Load client, check redirect_uri (exact match, except D78), check scope
     alt No valid session
         H->>DB: Store the checked request (10 minutes)
         H->>B: 302 to /login?request_id=...

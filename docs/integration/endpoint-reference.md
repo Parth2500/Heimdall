@@ -74,7 +74,7 @@ Starts the authorization code flow. The browser calls it, not your server.
 |---|---|---|
 | `response_type` | Yes | `code` only. |
 | `client_id` | Yes | |
-| `redirect_uri` | If more than one is registered | Exact match. |
+| `redirect_uri` | If more than one is registered | Exact match. A native app with a loopback URI always sends it, see [redirect URI rules](register-a-client.md#redirect-uri-rules). |
 | `scope` | Yes | At least one scope. Each one must be registered for the client. |
 | `code_challenge` | Yes | `BASE64URL(SHA256(code_verifier))`. |
 | `code_challenge_method` | Yes | `S256` only. |
