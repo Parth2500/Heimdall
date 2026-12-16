@@ -18,6 +18,10 @@ Each term has one meaning in this document. Do not use a synonym.
 | Outbox | A table of emails that wait for delivery (D60). |
 | Consent | The scopes that one user allowed for one client. One row for each tenant, user, and client. It stays after a revocation, with `revoked_at` set (D68). |
 | Covered | A request is covered when the consent is active and has every requested scope (D69). |
+| Passkey | A WebAuthn credential that the authenticator can find without a username (D83). |
+| Authenticator | The device or the password manager that holds the private key of a passkey. |
+| RP ID | The host name that a passkey belongs to (D81). |
+| User verification | The authenticator checks the user, for example with a fingerprint or a PIN (D82). |
 | Client | An application that asks Heimdall for tokens. A client belongs to exactly one tenant. |
 | Public client | A client that cannot keep a secret (single-page app, mobile app). |
 | Confidential client | A client that can keep a secret (server application). |
@@ -298,6 +302,18 @@ Context, as of 2026-12-05:
 | D76 | Two approvals at the same time for one user and client end with one row. The second save reads the row, adds its scopes, and saves again. (C9) | A lost update only means that the user sees the page once more. |
 | D77 | Consent applies to a client with `require_consent`, or to a request with `prompt=consent`. A client with no `require_consent` never writes a row. (C10) | The client of an operator needs no approval of each user. |
 | D78 | A redirect URI that a public client registers as `http://127.0.0.1` or `http://[::1]` with no port matches the same URI with any port from 1 to 65535. Every other part stays an exact string match. `localhost`, confidential clients, and post-logout redirect URIs have no exception. | A native app gets its port from the operating system at run time (RFC 8252, section 7.3; DR-019). |
+| D79 | A passkey is a full sign-in by itself. It is not a second factor after a password. The password stays. (P1) | A passkey with user verification proves possession and the user. A password first would keep the phishable step. |
+| D80 | Heimdall uses the `Fido2` library (MIT) in Infrastructure, behind an Application interface. The metadata service stays off. (P2) | Heimdall must not write its own WebAuthn verification. With the service off, the library makes no outbound call. |
+| D81 | The RP ID is the tenant host. The expected origin is the origin of the tenant issuer. Neither comes from the request. (P3) | A forged `Host` header cannot change them. A passkey of one tenant does not work at another. |
+| D82 | User verification is `required`. Attestation is `none`. Heimdall stores the authenticator model ID (AAGUID) for display only. (P4) | Without attestation the model ID proves nothing, so no rule may depend on it. |
+| D83 | The sign-in asks for a discoverable credential with an empty `allowCredentials` list. (P5) | A list built from an email address shows which accounts exist and which have passkeys. |
+| D84 | The server stores each challenge in a table, for 5 minutes, for one use. A conditional statement takes it. A registration challenge is bound to the session that asked for it. (P6) | A sealed value can be used again. The Data Protection key ring is also not shared between servers (#68). |
+| D85 | A user adds or removes a passkey only with a session whose `auth_time` is 10 minutes old or less. Each change sends a security email and goes to the audit log. (P7) | A stolen session cookie must not add a lasting key to the account. |
+| D86 | A user has at most 10 passkeys. A name has at most 64 characters. (P8) | The limits stop a user from filling the table. |
+| D87 | A signature counter of zero is valid. A counter that goes down from a value above zero refuses the sign-in and goes to the audit log. (P9) | Synced passkeys always send zero. A lower counter can mean a copied authenticator. |
+| D88 | A password reset removes all passkeys of the user. The security email says so. (P10) | An attacker who had the session may have added a passkey. A reset must end every way in. |
+| D89 | The session and the code record how the user signed in. The ID token gets `amr` (RFC 8176): `["pwd"]`, or `["pop","user"]` for a passkey. (P11) | A client can then require a passkey. Heimdall cannot prove that the key is in hardware, so it does not send `hwk`. |
+| D90 | A passkey sign-in counts for `prompt=login` and `max_age`. On "Confirm it is you", the passkey must belong to the account that the page names. (P12) | It is a new authentication of the user. Another account must not confirm for this one. |
 
 | STRIDE | Threat | Mitigation |
 |---|---|---|
@@ -452,8 +468,8 @@ Additional decisions for this boundary:
 |---|---|---|
 | D11 | The session cookie uses the `__Host-` prefix and the flags `Secure`, `HttpOnly`, and `SameSite=Lax`. It has no `Domain` attribute. | `Lax` is required. A client sends the user to `/authorize` with a top-level cross-site navigation. `Strict` would drop the cookie, and the user would appear signed out. |
 | D12 | The cookie holds the session list of the browser: one to five session IDs, joined by `.`. Each ID is 256 random bits and names one session of one user. The server stores each session and a hash of its ID. Heimdall refuses a malformed cookie value as a whole, before the database. | The browser holds no user data. The server can end a session at any time. One browser can hold several accounts (#41). Base64url text has no `.`, so the split is exact. |
-| D13 | Heimdall issues a new session ID at each sign-in. It never adopts a session ID from the request. When the user already has a live session in the list, that session continues: it gets the new ID, a new `auth_time`, and a new absolute lifetime, and it keeps its `sid`. The old ID stops working in the same statement. Sessions of other users stay in the list. | This stops session fixation. The same `sid` keeps the token families of the session linked to a session that a sign-out can end (D33). |
-| D14 | A password has at least 12 characters and at most 128. Heimdall rejects passwords from a breached-password list. It has no composition rules. | This follows NIST SP 800-63B. Length and the breach check protect users better than character rules. |
+| D13 | Heimdall issues a new session ID at each sign-in, with a password or with a passkey (D79). It never adopts a session ID from the request. When the user already has a live session in the list, that session continues: it gets the new ID, a new `auth_time`, and a new absolute lifetime, and it keeps its `sid`. The old ID stops working in the same statement. Sessions of other users stay in the list. | This stops session fixation. The same `sid` keeps the token families of the session linked to a session that a sign-out can end (D33). |
+| D14 | A password has at least 12 characters and at most 128. These rules apply to passwords only, not to passkeys (D79). Heimdall rejects passwords from a breached-password list. It has no composition rules. | This follows NIST SP 800-63B. Length and the breach check protect users better than character rules. |
 | D50 | A session list holds at most five sessions. This rule has no setting. A sign-in to a full list first drops the ended sessions, oldest entry first. If five live sessions remain, Heimdall refuses the sign-in with `session_limit`, after it checks the password. | The cap limits the cookie size and the query for each request. Heimdall never ends a live session without the user's request. The refusal comes after the password check, so it shows nothing about an account to a caller who does not know the password. |
 
 | STRIDE | Threat | Mitigation |
