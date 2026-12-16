@@ -12,10 +12,11 @@ public partial class LayerRulesTests
 {
     private static readonly string Root = FindRoot();
 
-    /// <summary>Each inner layer and everything that its project file may name. Add a package here on purpose only.</summary>
+    /// <summary>Each inner layer and the client package (#43), and everything that its project file may name. Add a package here on purpose only.</summary>
     [Theory]
     [InlineData("Heimdall.Domain", new string[0])]
     [InlineData("Heimdall.Application", new[] { "Heimdall.Domain", "Microsoft.Extensions.DependencyInjection.Abstractions" })]
+    [InlineData("Heimdall.AspNetCore", new[] { "Microsoft.AspNetCore.App", "Microsoft.AspNetCore.Authentication.JwtBearer", "Microsoft.Bcl.Cryptography" })]
     public void Inner_layer_project_names_only_what_it_may(string project, string[] allowed)
     {
         var file = XDocument.Load(Path.Combine(Root, "src", project, project + ".csproj"));
