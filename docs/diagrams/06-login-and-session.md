@@ -29,6 +29,8 @@ flowchart TD
 
 Failure responses and timing are the same for an unknown user and a wrong password (D5).
 
+A passkey sign-in is a second path to the same session. See [10 Passkeys](10-passkeys.md).
+
 ## Session cookie
 
 ```mermaid
