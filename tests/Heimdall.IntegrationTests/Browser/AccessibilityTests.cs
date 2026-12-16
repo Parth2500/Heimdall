@@ -56,7 +56,10 @@ public sealed class AccessibilityTests(BrowserHost host) : BrowserTest(host)
         var page = await context.NewPageAsync();
 
         await page.GotoAsync(Authorize());
-        await Link(page, "Forgot password?").Or(Link(page, "Create an account")).First.WaitForAsync();
+        await Link(page, "Create an account").ClickAsync();
+        await CheckAsync(page, page.GetByRole(AriaRole.Heading, new() { Level = 1 }), "sign-up");
+
+        await page.GotoAsync(Authorize());
         await page.GetByLabel("Email address").FillAsync(Host.Email);
         await Button(page, "Continue").ClickAsync();
         await Link(page, "Forgot password?").ClickAsync();
