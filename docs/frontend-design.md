@@ -508,4 +508,4 @@ Status: **Built** on 2026-12-16 from the approved [consent design note](consent-
 
 **Accessibility (U12).** Each "Remove access" button has the label "Remove access for {app}". The scope chips are a list with a label. "Already allowed" is a native `details` element, so the keyboard and screen readers work with no script. A failed removal shows the problem box with `role="alert"`. The account heading is visually hidden when only one account is listed.
 
-**Not built.** An automated accessibility test (#73) and a browser test (#72) do not exist yet. Dark mode of both pages follows the kit tokens, and the dark mockups were not compared.
+**Tests.** Browser tests (#72) and accessibility tests (#73) cover these pages. Dark mode of both pages follows the kit tokens, and the dark mockups were not compared.

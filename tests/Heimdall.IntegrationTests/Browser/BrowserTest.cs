@@ -18,9 +18,9 @@ public abstract class BrowserTest(BrowserHost host) : IDisposable
     protected BrowserHost Host { get; } = host;
 
     /// <summary>A new browser profile. A CSP violation on any of its pages fails the test (frontend-design.md, 6).</summary>
-    protected async Task<IBrowserContext> NewContextAsync()
+    protected async Task<IBrowserContext> NewContextAsync(ColorScheme theme = ColorScheme.Light)
     {
-        var context = await Host.NewContextAsync();
+        var context = await Host.NewContextAsync(theme);
         await context.ExposeFunctionAsync<string, bool>("reportCspViolation", violation =>
         {
             _violations.Add(violation);
