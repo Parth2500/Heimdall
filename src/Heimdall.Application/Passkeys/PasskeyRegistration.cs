@@ -147,7 +147,10 @@ public sealed class PasskeyRegistration
         _outbox.Enqueue(context.Tenant.Id, user.Email, EmailTemplate.PasskeyAdded, new EmailValues(context.Tenant.Name));
         try
         {
-            await _passkeys.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            if (!await _passkeys.TrySaveAsync(context.Tenant.Id, account.Session.IdHash, cancellationToken).ConfigureAwait(false))
+            {
+                return PasskeyFailure.NoAccount;
+            }
         }
         catch (ConcurrentUpdateException)
         {

@@ -47,7 +47,7 @@ public static class EmailTemplates
                 return new EmailMessage(
                     to,
                     "Your password was changed",
-                    $"The password of your account at {tenant} changed.\nHeimdall ended every session of the account.\nIf this was not you, reset your password now. Someone else may control your email.");
+                    $"The password of your account at {tenant} changed.\nHeimdall ended every session of the account and removed every passkey.\nIf this was not you, reset your password now. Someone else may control your email.");
             case EmailTemplate.PasskeyAdded:
                 return new EmailMessage(
                     to,

@@ -374,7 +374,7 @@ public sealed class RegistrationService
         // D66: the owner of the account learns of the change. The email carries no code and no password.
         _outbox.Enqueue(tenant.Id, user.Email, EmailTemplate.PasswordChanged, new EmailValues(tenant.Name));
         await _challenges.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await AuditAsync(context, AuditEventTypes.PasswordReset, user.Id, $"{reset.Families.Count} token families revoked", cancellationToken).ConfigureAwait(false);
+        await AuditAsync(context, AuditEventTypes.PasswordReset, user.Id, $"{reset.Families.Count} token families revoked, {reset.Passkeys} passkeys removed", cancellationToken).ConfigureAwait(false);
 
         // The session is new, so the reset did not end it (D65). The user is signed in on this browser only.
         var signIn = await _sessions.StartSessionAsync(context, user, sessionCookie, cancellationToken).ConfigureAwait(false);

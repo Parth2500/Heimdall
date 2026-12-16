@@ -94,6 +94,15 @@ public class PasskeyRegistrationTests
     }
 
     [Fact]
+    public async Task A_session_that_ends_during_the_check_adds_no_audit_event()
+    {
+        _fakes.SessionEnded = true;
+
+        Assert.Equal(PasskeyFailure.NoAccount, await FinishAsync(await StartAsync()));
+        Assert.DoesNotContain(_audit.Events, e => e.Type == AuditEventTypes.PasskeyRegistered);
+    }
+
+    [Fact]
     public async Task An_unknown_sid_or_an_old_sign_in_is_refused()
     {
         var unknown = await _service.StartAsync(Context, _cookie, "BBBBBBBBBBBBBBBBBBBBBB", CancellationToken.None);
@@ -120,8 +129,10 @@ public class PasskeyRegistrationTests
 
         public void Add(Passkey passkey) => Passkeys.Add(passkey);
 
-        public Task SaveChangesAsync(CancellationToken cancellationToken) =>
-            Duplicate ? throw new ConcurrentUpdateException("duplicate", new InvalidOperationException()) : Task.CompletedTask;
+        public bool SessionEnded { get; set; }
+
+        public Task<bool> TrySaveAsync(Guid tenantId, TokenHash sessionHash, CancellationToken cancellationToken) =>
+            Duplicate ? throw new ConcurrentUpdateException("duplicate", new InvalidOperationException()) : Task.FromResult(!SessionEnded);
 
         public Task<IReadOnlyList<Passkey>> ListAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<Passkey>>([.. Passkeys.Where(p => p.UserId == userId)]);

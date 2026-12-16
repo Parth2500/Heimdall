@@ -37,6 +37,12 @@ internal sealed class EfPasswordResetStore : IPasswordResetStore
                 $"UPDATE sessions SET revoked_at = {now} WHERE tenant_id = {tenantId} AND user_id = {userId} AND revoked_at IS NULL",
                 cancellationToken).ConfigureAwait(false);
 
+            // D88: whoever had the account may have added a passkey. It must not outlive the reset.
+            var passkeys = await _db.Passkeys
+                .Where(p => p.TenantId == tenantId && p.UserId == userId)
+                .ExecuteDeleteAsync(cancellationToken)
+                .ConfigureAwait(false);
+
             var families = await _db.Database.SqlQuery<RevokedFamily>(
                 $"""
                 UPDATE token_families SET revoked_at = {now}, revoked_reason = 'password_reset'
@@ -59,7 +65,7 @@ internal sealed class EfPasswordResetStore : IPasswordResetStore
                 cancellationToken).ConfigureAwait(false);
 
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return new PasswordReset(true, families);
+            return new PasswordReset(true, families, passkeys);
         }
     }
 }

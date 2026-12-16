@@ -1,3 +1,4 @@
+using Heimdall.Domain.Common;
 using Heimdall.Domain.Users;
 
 namespace Heimdall.Application.Passkeys;
@@ -7,8 +8,12 @@ public interface IPasskeyStore
 {
     void Add(Passkey passkey);
 
+    /// <summary>
+    /// Saves only while the session is live, and locks the session row until the commit. A password reset therefore either
+    /// stops the save or removes the saved passkey (D88). False when the session ended.
+    /// </summary>
     /// <exception cref="Common.ConcurrentUpdateException">The tenant already has this credential ID.</exception>
-    Task SaveChangesAsync(CancellationToken cancellationToken);
+    Task<bool> TrySaveAsync(Guid tenantId, TokenHash sessionHash, CancellationToken cancellationToken);
 
     /// <summary>The oldest first.</summary>
     Task<IReadOnlyList<Passkey>> ListAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);

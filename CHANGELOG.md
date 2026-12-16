@@ -9,6 +9,7 @@ This file lists the changes that matter to a client developer or an operator. Th
 #### 2026-12-16
 
 - Added: passkey registration in the session API (#31): `POST /session/v1/passkeys/options` and `POST /session/v1/passkeys`. The sign-in must be at most 10 minutes old. The user gets an email. A passkey cannot sign in yet.
+- Changed: a password reset removes every passkey of the user (D88). The reset email says so.
 
 - Changed: the `/token` budget of a public client is for each of its users, 30 each minute (#153, `Heimdall:RateLimits:PublicClientUserIssuance`, DR-021). One user can no longer cause `429` for the others. A refused request leaves the code or refresh token unused.
 - Fixed: the `/userinfo` budget of a user is for each client, so one client cannot use it up for another (DR-021).

@@ -411,7 +411,7 @@ RETURNING *;
 ```
 The attempt counts before the call. The lease (4 call time limits) keeps the row away from other servers during the call. After a success, the pass deletes the row. After a failure, it sets `next_attempt_at` to `@now + 30 s × 2^(attempts − 1)`. After the fifth retry fails, it deletes the row and writes the audit event `backchannel_logout.dropped`. A server that stops during a call leaves the row, and the lease brings it back. So a client can get two logout tokens for one sign-out. Each has its own `jti` and names the same session.
 
-**Reset a password** (`EfPasswordResetStore`, D65). Four statements in one transaction. The first is the guard: a missing or disabled user matches no row, and the rest does not run.
+**Reset a password** (`EfPasswordResetStore`, D65). Five statements in one transaction. The first is the guard: a missing or disabled user matches no row, and the rest does not run.
 ```sql
 UPDATE users SET password_hash = @hash, password_changed_at = @now
 WHERE  tenant_id = @tenant AND id = @user AND status = 'active';
@@ -419,12 +419,16 @@ WHERE  tenant_id = @tenant AND id = @user AND status = 'active';
 UPDATE sessions SET revoked_at = @now
 WHERE  tenant_id = @tenant AND user_id = @user AND revoked_at IS NULL;
 
+DELETE FROM passkeys WHERE tenant_id = @tenant AND user_id = @user;  -- D88
+
 UPDATE token_families SET revoked_at = @now, revoked_reason = 'password_reset'
 WHERE  tenant_id = @tenant AND user_id = @user AND revoked_at IS NULL;
 
 INSERT INTO backchannel_logouts (...)  -- as in "End a session", for every sid of the user
 ```
 The service starts the new session after the commit. The new session is newer than `password_changed_at`, so it stays valid.
+
+**Add a passkey** (`EfPasskeyStore.TrySaveAsync`, D88). One transaction locks the live session row with `FOR SHARE`, then inserts the passkey and the email. A password reset updates that row first. So the reset waits and then removes the passkey, or the insert finds no live session.
 
 **Check a sign-up code** (`EfEmailChallengeStore.TakeAttemptAsync`, D57). One statement adds an attempt, only when the challenge has fewer than 5 attempts, has not expired, and is not verified. It returns the row. Parallel guesses cannot pass the limit. The service then compares the HMAC in constant time. `MarkVerifiedAsync` sets `verified_at` once. `DeleteAsync` ends the challenge before the user row is made, so one challenge creates one account.
 
