@@ -67,6 +67,25 @@ describe('acquireTokenSilent', () => {
     expect(signinSilent).not.toHaveBeenCalled();
   });
 
+  it('waits after a failed renewal before it sends another request', async () => {
+    vi.useFakeTimers();
+    let expiresIn = 5;
+    const signinSilent = vi.fn(async () => Promise.reject(new Error('offline')));
+    const client = clientWith({ getUser: async () => user(expiresIn), signinSilent });
+
+    await expect(client.acquireTokenSilent()).rejects.toThrow('offline');
+    // The token has some seconds left, so the caller can still use it.
+    expect(await client.acquireTokenSilent()).toBe('a1');
+    expiresIn = 0;
+    await expect(client.acquireTokenSilent()).rejects.toThrow('offline');
+    expect(signinSilent).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(30_000);
+    await expect(client.acquireTokenSilent()).rejects.toThrow('offline');
+    expect(signinSilent).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
   it('ends the session on invalid_grant only', async () => {
     const removeUser = vi.fn();
     const failing = (error: Error) =>
