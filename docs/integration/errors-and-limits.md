@@ -69,6 +69,12 @@ Heimdall limits requests to protect itself. A refused request gets `429`, a `Ret
 | Login | 5 each minute for each IP address | Every sign-in attempt. |
 | `/token` and `/revoke` failures | 60 each minute for each IP address | Failed requests only. Normal traffic does not count. |
 | `/token` issuance | 300 each minute for each client | Successful token responses only. |
+| `/userinfo` | 600 each minute for each IP address | Every request. |
+| `/userinfo` for each user | 120 each minute | Requests with a valid token. |
+| `/introspect` | 600 each minute for each client | Successful calls only. |
+| `/revoke`, public client | 60 each minute for each IP address | Every request. |
+| `/revoke`, confidential client | 300 each minute for each client | Successful calls only. |
+| `/par`, public client | 60 each minute for each IP address | Every request. |
 
 The operator can change these values. The counters are on each Heimdall server, so the real limit can be higher. Do not depend on the exact numbers.
 

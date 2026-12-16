@@ -220,4 +220,10 @@ internal static class OAuthFormReader
 internal sealed record OAuthForm(IFormCollection? Form, string? ClientId, string? ClientSecret, OAuthError? Error, string? ClientAssertion = null)
 {
     public static OAuthForm Fail(OAuthError error) => new(null, null, null, error);
+
+    /// <summary>
+    /// True when the request has a secret or an assertion, so a success proves the client. An empty secret is none, as
+    /// in <see cref="ClientAuthenticator"/>. Rate limits use this (DR-020).
+    /// </summary>
+    public bool HasCredential => !string.IsNullOrEmpty(ClientSecret) || ClientAssertion is not null;
 }

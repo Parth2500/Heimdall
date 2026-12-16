@@ -40,7 +40,15 @@ public enum TokenScheme
 /// <param name="Scheme">The scheme that the token came with.</param>
 /// <param name="Method">The HTTP method. A DPoP proof must name it in <c>htm</c>.</param>
 /// <param name="DpopProof">The one <c>DPoP</c> header, or null.</param>
-public sealed record UserInfoRequest(string AccessToken, TokenScheme Scheme, string Method, string? DpopProof = null);
+/// <param name="AdmitSubject">
+/// The caller's limit for each user. It gets the subject of a verified token, before any user data is read. Null: no limit.
+/// </param>
+public sealed record UserInfoRequest(
+    string AccessToken,
+    TokenScheme Scheme,
+    string Method,
+    string? DpopProof = null,
+    Func<Guid, bool>? AdmitSubject = null);
 
 /// <summary>
 /// <c>GET /oauth/v1/userinfo</c> (OpenID Connect Core, section 5.3). The caller sends an access token for the
@@ -55,6 +63,7 @@ public sealed class UserInfoService
 {
     public const string InvalidTokenCode = "invalid_token";
     public const string InsufficientScopeCode = "insufficient_scope";
+    public const string RateLimitedCode = "temporarily_unavailable";
 
     private readonly IAccessTokenValidator _validator;
     private readonly IDpopProofValidator _proofs;
@@ -125,6 +134,11 @@ public sealed class UserInfoService
         if (token.FamilyId is not { } familyId)
         {
             return Invalid("fid missing");
+        }
+
+        if (request.AdmitSubject?.Invoke(userId) == false)
+        {
+            return Result.Failure<UserInfoClaims>(new OAuthError(RateLimitedCode, "subject rate limit"));
         }
 
         // D44: one read joins the family and its user. A sign-out, a code or refresh token reuse, and /revoke all revoke
