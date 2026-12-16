@@ -1,9 +1,13 @@
 import { Component, DestroyRef, computed, inject, resource, signal } from '@angular/core';
-import { OidcSecurityService } from 'angular-auth-oidc-client';
-import { firstValueFrom } from 'rxjs';
+import { HeimdallClient } from 'heimdall-client';
+import { decodeJwt } from 'jose';
 import { HEIMDALL_ISSUER } from '../auth/auth.config';
 import { DemoSession } from '../auth/demo-session';
 import { ClaimsTable } from './claims-table';
+
+function claimsOf(jwt: string | undefined): Record<string, unknown> | null {
+  return jwt ? decodeJwt(jwt) : null;
+}
 
 /** The signed-out screen and the signed-in screen of U11. */
 @Component({
@@ -18,8 +22,8 @@ import { ClaimsTable } from './claims-table';
         <h2 class="hd-heading" id="expiry-heading">Access token</h2>
         @if (secondsLeft() !== null) {
           <p>
-            It expires in <strong>{{ secondsLeft() }} s</strong>. The library refreshes it 30
-            seconds before that.
+            It expires in <strong>{{ secondsLeft() }} s</strong>. The library refreshes it in the
+            last 30 seconds.
           </p>
         } @else {
           <p>The access token has no expiry claim that the demo can read.</p>
@@ -28,8 +32,8 @@ import { ClaimsTable } from './claims-table';
 
       <section aria-labelledby="claims-heading">
         <h2 class="hd-heading" id="claims-heading">ID token claims</h2>
-        <p>The library verified the signature with a key from the Heimdall JWKS.</p>
-        @if (idClaims.value(); as claims) {
+        <p>The client library verified the signature with a key from the Heimdall JWKS.</p>
+        @if (idClaims(); as claims) {
           <demo-claims-table [claims]="claims" caption="Decoded ID token payload" />
         }
       </section>
@@ -66,37 +70,46 @@ import { ClaimsTable } from './claims-table';
       <button class="hd-button" type="button" (click)="session.signIn()">
         Sign in with Heimdall
       </button>
+      <button
+        class="hd-button hd-button--secondary"
+        type="button"
+        (click)="session.signInWithPopup()"
+      >
+        Sign in with a popup
+      </button>
     }
   `,
 })
 export class HomePage {
   protected readonly session = inject(DemoSession);
-  private readonly oidc = inject(OidcSecurityService);
+  private readonly client = inject(HeimdallClient);
   protected readonly issuer = HEIMDALL_ISSUER;
   protected readonly discoveryUrl = `${HEIMDALL_ISSUER}/.well-known/openid-configuration`;
 
-  protected readonly idClaims = resource({
+  private readonly tokens = resource({
     params: () => (this.session.state() === 'signed-in' ? this.session.tokenVersion() : undefined),
-    loader: () =>
-      firstValueFrom(this.oidc.getPayloadFromIdToken()) as Promise<Record<string, unknown>>,
+    loader: () => this.client.getTokens(),
   });
 
-  private readonly accessClaims = resource({
-    params: () => (this.session.state() === 'signed-in' ? this.session.tokenVersion() : undefined),
-    loader: () =>
-      firstValueFrom(this.oidc.getPayloadFromAccessToken()) as Promise<Record<string, unknown>>,
-  });
+  protected readonly idClaims = computed(() => claimsOf(this.tokens.value()?.idToken));
+  private readonly accessClaims = computed(() => claimsOf(this.tokens.value()?.accessToken));
 
   private readonly now = signal(Date.now());
 
   /** Seconds until the access token's `exp`, or null when the token has no number there. */
   protected readonly secondsLeft = computed(() => {
-    const exp = this.accessClaims.value()?.['exp'];
+    const exp = this.accessClaims()?.['exp'];
     return typeof exp === 'number' ? Math.max(0, Math.floor(exp - this.now() / 1000)) : null;
   });
 
   constructor() {
-    const timer = setInterval(() => this.now.set(Date.now()), 1000);
+    const timer = setInterval(() => {
+      this.now.set(Date.now());
+      // It renews in the last 30 seconds only. A failure shows at the next request.
+      if (this.session.state() === 'signed-in') {
+        void this.client.acquireTokenSilent().catch(() => undefined);
+      }
+    }, 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 }

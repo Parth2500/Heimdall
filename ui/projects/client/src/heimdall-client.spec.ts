@@ -1,3 +1,4 @@
+import { SignJWT, exportJWK, generateKeyPair, createLocalJWKSet } from 'jose';
 import { ErrorResponse, User, UserManager } from 'oidc-client-ts';
 import { isProtected } from './angular';
 import { HeimdallClient, InteractionRequiredError, settingsFor } from './heimdall-client';
@@ -83,6 +84,65 @@ describe('acquireTokenSilent', () => {
       InteractionRequiredError,
     );
     expect(removeUser).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the ID token of a new sign-in', () => {
+  async function signIn(claims: { iss?: string; aud?: string; exp?: string; typ?: string }) {
+    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), kid: 'k1' }] });
+    const idToken = await new SignJWT({ sub: 'u1' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1', typ: claims.typ ?? 'JWT' })
+      .setIssuer(claims.iss ?? config.issuer)
+      .setAudience(claims.aud ?? config.clientId)
+      .setExpirationTime(claims.exp ?? '5 minutes')
+      .sign(privateKey);
+    const removeUser = vi.fn();
+    const manager = {
+      removeUser,
+      signinPopup: async () => ({ ...user(300), id_token: idToken }) as unknown as User,
+    } as unknown as UserManager;
+    const client = new HeimdallClient(
+      config,
+      async () => manager,
+      async () => keys,
+    );
+    return { result: client.loginPopup(), removeUser };
+  }
+
+  it('is accepted when it is from this issuer, for this client, and current', async () => {
+    expect((await (await signIn({})).result).sub).toBe('u1');
+  });
+
+  it.each([
+    { iss: 'https://evil.example' },
+    { aud: 'another-client' },
+    { exp: '10 minutes ago' },
+    { typ: 'at+jwt' },
+  ])('drops the user for %o', async (claims) => {
+    const { result, removeUser } = await signIn(claims);
+
+    await expect(result).rejects.toThrow();
+    expect(removeUser).toHaveBeenCalled();
+  });
+});
+
+describe('logout', () => {
+  it('revokes the refresh token first, and signs out when that fails', async () => {
+    const calls: string[] = [];
+    const client = clientWith({
+      revokeTokens: async () => {
+        calls.push('revoke');
+        throw new Error('offline');
+      },
+      signoutRedirect: async () => {
+        calls.push('signout');
+      },
+    });
+
+    await client.logout();
+
+    expect(calls).toEqual(['revoke', 'signout']);
   });
 });
 

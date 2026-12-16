@@ -19,6 +19,27 @@ public sealed class SignInTests(BrowserHost host) : BrowserTest(host)
         await Expect(page.GetByRole(AriaRole.Main)).ToContainTextAsync(Host.Email);
     }
 
+    /// <summary>The popup returns to the same redirect URI, and the app stays on its page (#42).</summary>
+    [BrowserFact]
+    public async Task A_user_signs_in_through_a_popup()
+    {
+        await using var context = await NewContextAsync();
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(BrowserHost.Demo);
+
+        var popup = await page.RunAndWaitForPopupAsync(() => Button(page, "Sign in with a popup").ClickAsync());
+        var closed = new TaskCompletionSource();
+        popup.Close += (_, _) => closed.TrySetResult();
+        await EnterAccountAsync(popup, Host.Email, Host.Password);
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await Expect(Heading(page, "Signed in")).ToBeVisibleAsync();
+        await Link(page, "User info").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Main)).ToContainTextAsync(Host.Email);
+        // No token in web storage, in either window.
+        Assert.DoesNotContain("eyJ", await page.EvaluateAsync<string>("() => JSON.stringify({ ...sessionStorage, ...localStorage })"), StringComparison.Ordinal);
+    }
+
     /// <summary>The flags of D11, as the browser stored them.</summary>
     [BrowserFact]
     public async Task The_session_cookie_has_the_D11_flags()
@@ -51,6 +72,8 @@ public sealed class SignInTests(BrowserHost host) : BrowserTest(host)
             Assert.Equal("DENY", headers["x-frame-options"]);
             Assert.Equal("nosniff", headers["x-content-type-options"]);
             Assert.Equal("no-referrer", headers["referrer-policy"]);
+            // It would cut the link between a sign-in popup and the app that opened it (#42).
+            Assert.False(headers.ContainsKey("cross-origin-opener-policy"));
         }
     }
 

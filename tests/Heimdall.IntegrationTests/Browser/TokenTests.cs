@@ -34,13 +34,13 @@ public sealed class TokenTests(BrowserHost host) : BrowserTest(host)
         var exported = await page.EvaluateAsync<string>(
             """
             () => new Promise((resolve, reject) => {
-              const open = indexedDB.open('heimdall-demo');
+              const open = indexedDB.open('oidc');
               open.onerror = () => reject(open.error);
               open.onsuccess = () => {
-                const get = open.result.transaction('keys').objectStore('keys').get('dpop');
+                const get = open.result.transaction('dpop').objectStore('dpop').get('demo-spa');
                 get.onerror = () => reject(get.error);
                 get.onsuccess = () => {
-                  const key = get.result.privateKey;
+                  const key = get.result.keys.privateKey;
                   crypto.subtle.exportKey('jwk', key).then(
                     () => resolve('exported'),
                     (error) => resolve(`${key.extractable} ${error.name}`));

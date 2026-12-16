@@ -39,3 +39,4 @@ A decision record keeps the history. Each record is one change to a decision: wh
 | [DR-022](022-passkeys.md) | 2026-12-16 | A user can sign in with a passkey (#31) |
 | [DR-023](023-amr-mfa-for-passkeys.md) | 2026-12-16 | A passkey sign-in reports `mfa` (#31) |
 | [DR-024](024-passkey-rate-limit.md) | 2026-12-16 | A rate limit for passkey requests (#31) |
+| [DR-025](025-demo-uses-the-client-library.md) | 2026-12-16 | The demo SPA uses the Heimdall client library (#42) |

@@ -49,7 +49,9 @@ import { DemoSession } from './auth/demo-session';
 
       @switch (session.state()) {
         @case ('starting') {
-          <p role="status">Checking the sign-in state.</p>
+          <p role="status">
+            {{ session.inPopup() ? 'You can close this window.' : 'Checking the sign-in state.' }}
+          </p>
         }
         @case ('redirecting') {
           <p role="status">Sending you to Heimdall.</p>
