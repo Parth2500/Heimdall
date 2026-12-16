@@ -1,3 +1,4 @@
+import { calculateJwkThumbprint, createRemoteJWKSet, decodeProtectedHeader, jwtVerify } from 'jose';
 import {
   DPoPState,
   ErrorResponse,
@@ -47,6 +48,9 @@ export class InteractionRequiredError extends Error {
     super('The user must sign in again.');
   }
 }
+
+/** The keys that sign the ID tokens of a tenant. */
+export type IdTokenKeys = Parameters<typeof jwtVerify>[1];
 
 /** A popup window has this name, so its page knows that it must report to its opener. */
 export const POPUP_NAME = 'heimdall-popup';
@@ -135,6 +139,7 @@ export class HeimdallClient {
   constructor(
     private readonly config: HeimdallConfig,
     private readonly create: (config: HeimdallConfig) => Promise<UserManager> = createManager,
+    private readonly keys: (manager: UserManager) => Promise<IdTokenKeys> = remoteKeys,
   ) {}
 
   /** Calls `listener` each time the client gets new tokens. */
@@ -150,7 +155,7 @@ export class HeimdallClient {
   /** Signs in through a popup window. The app stays on its page. */
   async loginPopup(options: LoginOptions = {}): Promise<HeimdallAccount> {
     const manager = await this.ready();
-    return accountOf(this.announce(await manager.signinPopup(toArgs(options))));
+    return this.signedIn(manager, await manager.signinPopup(toArgs(options)));
   }
 
   /**
@@ -172,7 +177,7 @@ export class HeimdallClient {
       await manager.signinPopupCallback(url);
       return 'popup';
     }
-    return accountOf(this.announce(await manager.signinRedirectCallback(url)));
+    return this.signedIn(manager, await manager.signinRedirectCallback(url));
   }
 
   /**
@@ -230,8 +235,11 @@ export class HeimdallClient {
     return user ? tokensOf(user) : null;
   }
 
-  /** A DPoP proof for one request with the access token (RFC 9449, section 7). */
-  async dpopProof(method: string, url: string, accessToken: string): Promise<string> {
+  /**
+   * A DPoP proof for one request (RFC 9449). Give the access token for a request to an API. Give
+   * none for a request to the token endpoint.
+   */
+  async dpopProof(method: string, url: string, accessToken?: string): Promise<string> {
     const manager = await this.ready();
     const at = new URL(url);
     const proof = await manager.dpopProof(
@@ -243,6 +251,33 @@ export class HeimdallClient {
       throw new InteractionRequiredError();
     }
     return proof;
+  }
+
+  /** The RFC 7638 thumbprint of the DPoP public key. */
+  async dpopThumbprint(): Promise<string> {
+    const proof = await this.dpopProof('GET', this.config.issuer);
+    return calculateJwkThumbprint(decodeProtectedHeader(proof).jwk!);
+  }
+
+  /**
+   * The library reads the claims of an ID token and checks `sub` and `nonce` only. So the
+   * signature, `iss`, `aud`, `exp`, and `typ` are checked here (OpenID Connect Core, 3.1.3.7).
+   */
+  private async signedIn(manager: UserManager, user: User | undefined): Promise<HeimdallAccount> {
+    try {
+      await jwtVerify(user?.id_token ?? '', await this.keys(manager), {
+        issuer: this.config.issuer,
+        audience: this.config.clientId,
+        algorithms: ['RS256'],
+        typ: 'JWT',
+        requiredClaims: ['exp', 'sub'],
+        clockTolerance: '5 minutes',
+      });
+    } catch (error) {
+      await manager.removeUser();
+      throw error;
+    }
+    return accountOf(this.announce(user));
   }
 
   private ready(): Promise<UserManager> {
@@ -279,8 +314,13 @@ export class HeimdallClient {
   }
 }
 
-function toArgs(options: LoginOptions): { prompt?: string; login_hint?: string } {
-  return { prompt: options.prompt, login_hint: options.loginHint };
+async function remoteKeys(manager: UserManager): Promise<IdTokenKeys> {
+  return createRemoteJWKSet(new URL((await manager.metadataService.getKeysEndpoint())!));
+}
+
+/** The library sends and checks a nonce only when it gets one. */
+function toArgs(options: LoginOptions): { prompt?: string; login_hint?: string; nonce: string } {
+  return { prompt: options.prompt, login_hint: options.loginHint, nonce: crypto.randomUUID() };
 }
 
 function accountOf(user: User): HeimdallAccount {

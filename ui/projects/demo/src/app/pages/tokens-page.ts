@@ -3,7 +3,7 @@ import { Component, inject, signal } from '@angular/core';
 import { DemoSession } from '../auth/demo-session';
 import { RefreshTokenHistory } from '../auth/refresh-token-history';
 import { StealDemoResult, TheftDemo, TheftDemoResult } from '../theft/theft-demo';
-import { DpopKeys } from '../auth/dpop';
+import { HeimdallClient } from 'heimdall-client';
 
 /** The refresh screen and the theft demo screen of U11. */
 @Component({
@@ -219,7 +219,7 @@ export class TokensPage {
   protected readonly history = inject(RefreshTokenHistory);
   protected readonly session = inject(DemoSession);
   private readonly theft = inject(TheftDemo);
-  private readonly dpop = inject(DpopKeys);
+  private readonly client = inject(HeimdallClient);
   protected readonly busy = signal(false);
   protected readonly refreshError = signal(false);
   protected readonly result = signal<TheftDemoResult | null>(null);
@@ -227,7 +227,7 @@ export class TokensPage {
   protected readonly keyThumbprint = signal<string | null>(null);
 
   constructor() {
-    void this.dpop.thumbprint().then(({ jkt }) => this.keyThumbprint.set(jkt));
+    void this.client.dpopThumbprint().then((jkt) => this.keyThumbprint.set(jkt));
   }
 
   protected async steal(): Promise<void> {

@@ -195,7 +195,7 @@ Status: **Approved** by the owner on 2026-10-19.
 
 **Decision.** The demo SPA runs on its own origin (development: `https://demo.localhost:4300`). It is registered as a public client with authorization code, PKCE (S256), refresh tokens, and no registered audience. Its access tokens are therefore for `/userinfo` (D22).
 
-It uses `angular-auth-oidc-client`, an OpenID-certified relying party library. It does not use hand-written OAuth code.
+It uses the Heimdall client library (`ui/projects/client`, #42). The library wraps `oidc-client-ts`, an OpenID-certified library. It does not use hand-written protocol code. Changed on 2026-12-16 ([DR-025](decisions/025-demo-uses-the-client-library.md)): the demo used `angular-auth-oidc-client` before.
 
 **Reason.** A certified library that works against Heimdall is interop evidence (issue #21). Hand-written client code would only prove that Heimdall agrees with itself.
 
@@ -209,11 +209,11 @@ Status: **Approved** by the owner on 2026-10-19.
 
 **Trade-off.** A reload costs one redirect. That is acceptable for a demo.
 
-**What goes to `sessionStorage`.** Memory is empty when the browser comes back to `/callback`, so some values must live through the redirect. The demo keeps an allowlist of library keys there: `state`, `nonce`, `code_verifier`, and two flags of the sign-in request. The library removes them after the callback. The list also holds the discovery document (`authWellKnownEndPoints`), which is public: the library reads the token endpoint from it at `/callback`. A key that is not on the list stays in memory, so a new token key in a later library version never lands in web storage. One more flag, `heimdall-demo.resume`, holds no token. It tells a reloaded page to go to `/authorize` again. The page removes it before the redirect, so an error response cannot start a loop.
+**What goes to `sessionStorage`.** Memory is empty when the browser comes back to `/callback`, so some values must live through the redirect. The library keeps one entry for each sign-in request there: `state`, `nonce`, `code_verifier`, and the settings of the request. It removes the entry after the callback. Tokens go to memory only. The client library fixes both places, and a caller cannot change them. One more flag, `heimdall-demo.resume`, holds no token. It tells a reloaded page to go to `/authorize` again. The page removes it before the redirect, so an error response cannot start a loop.
 
 **Why the verifier may sit in `sessionStorage`.** The `code_verifier` is useful only with the one code that comes back to the redirect URI. Script that can read `sessionStorage` on this origin can also read that code from the URL, so memory would not protect it. A refresh token is different: it lives for hours and works without the browser.
 
-**The DPoP key (added on 2026-10-23, issue #17).** The demo binds its tokens to an ECDSA P-256 key pair (RFC 9449). The pair lives in IndexedDB, because the key must survive the redirect to `/authorize` to redeem a code bound by `dpop_jkt`. The private key is non-extractable: script on the page can sign with it, but no script can read it, so an XSS bug cannot copy it to another machine. The key is not a token, and the tokens stay in memory. When IndexedDB fails, the key lives in memory, and the demo sends no `dpop_jkt`.
+**The DPoP key (added on 2026-10-23, issue #17).** The demo binds its tokens to an ECDSA P-256 key pair (RFC 9449). The pair lives in IndexedDB, because the key must survive the redirect to `/authorize` to redeem a code bound by `dpop_jkt`. The private key is non-extractable: script on the page can sign with it, but no script can read it, so an XSS bug cannot copy it to another machine. The key is not a token, and the tokens stay in memory. When IndexedDB fails, the key lives in memory, and the client sends no `dpop_jkt`.
 
 **Alternative.** A backend-for-frontend (BFF), which keeps tokens on a server and gives the browser only a cookie. This is the most secure pattern for browser apps (IETF draft "OAuth 2.0 for Browser-Based Applications"). It is a candidate for a second demo. The first demo stays a pure SPA, because it exercises the public-client features of Heimdall: PKCE, rotation, and reuse detection.
 
@@ -223,8 +223,8 @@ Status: **Approved** by the owner on 2026-10-19.
 
 | Screen | Shows |
 |---|---|
-| Signed out | "Sign in with Heimdall" button. |
-| Signed in | ID token claims, decoded, with the note "The library verified the signature." The access token expiry, as a countdown. |
+| Signed out | "Sign in with Heimdall" button, and "Sign in with a popup" (#42). The popup returns to the same redirect URI, and the page behind it stays. |
+| Signed in | ID token claims, decoded, with the note "The client library verified the signature." The access token expiry, as a countdown. |
 | User info | The response of `/userinfo`, with the scopes that released each claim. |
 | Refresh | A "Refresh now" button. The page shows that the refresh token changed (the first 6 characters of a SHA-256 of each token, never the token). |
 | Theft demo | A "Replay the old refresh token" button. It sends the previous refresh token to `/token`. The page shows `invalid_grant`, then shows that the current refresh token also fails: Heimdall revoked the whole family. |
@@ -475,7 +475,7 @@ These rows go into `docs/threat-model.md` when the owner approves this design:
 ## 9. Open questions for the owner
 
 1. Approve U14, or change it. U1 to U12, U16, and U18 are approved. U15 replaced U13 on 2026-10-23. U16 replaced U15 on 2026-10-25.
-2. Decided on 2026-10-19: the demo SPA uses `angular-auth-oidc-client` (U9).
+2. Decided on 2026-10-19: the demo SPA uses `angular-auth-oidc-client` (U9). Changed on 2026-12-16 (DR-025).
 3. Build a BFF demo later (U10, alternative)?
 4. Decided on 2026-10-19: the account pages and the demo SPA are built in parallel. The demo SPA cannot finish a sign-in until S1 to S4 exist.
 

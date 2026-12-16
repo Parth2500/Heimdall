@@ -1,10 +1,8 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, resource } from '@angular/core';
-import { OidcSecurityService } from 'angular-auth-oidc-client';
 import { firstValueFrom } from 'rxjs';
 import { HeimdallDiscovery } from '../auth/discovery';
 import { DemoSession } from '../auth/demo-session';
-import { DpopKeys } from '../auth/dpop';
 import { ClaimsTable } from './claims-table';
 
 /**
@@ -56,27 +54,16 @@ export const RELEASING_SCOPE: Readonly<Record<string, string>> = {
 })
 export class UserInfoPage {
   private readonly http = inject(HttpClient);
-  private readonly oidc = inject(OidcSecurityService);
   private readonly discovery = inject(HeimdallDiscovery);
   private readonly session = inject(DemoSession);
-  private readonly dpop = inject(DpopKeys);
   protected readonly scopes = RELEASING_SCOPE;
 
   protected readonly userInfo = resource({
     params: () => this.session.tokenVersion(),
+    // The interceptor of the client library adds the DPoP scheme and the proof (RFC 9449, 7.1).
     loader: async () => {
       const { userinfo_endpoint } = await this.discovery.endpoints();
-      const accessToken = await firstValueFrom(this.oidc.getAccessToken());
-      const result = await firstValueFrom(this.oidc.getAuthenticationResult());
-      // RFC 9449, section 7.1: a bound token needs the DPoP scheme and a proof with its hash.
-      const headers: Record<string, string> =
-        result?.token_type === 'DPoP'
-          ? {
-              Authorization: `DPoP ${accessToken}`,
-              DPoP: await this.dpop.proof('GET', userinfo_endpoint, accessToken),
-            }
-          : { Authorization: `Bearer ${accessToken}` };
-      return firstValueFrom(this.http.get<Record<string, unknown>>(userinfo_endpoint, { headers }));
+      return firstValueFrom(this.http.get<Record<string, unknown>>(userinfo_endpoint));
     },
   });
 
