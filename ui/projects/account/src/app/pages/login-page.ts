@@ -3,6 +3,7 @@ import { CardState, HdIcon } from 'ui-kit';
 import { ActivatedRoute } from '@angular/router';
 import { SessionApi, SessionApiError } from '../session/session-api';
 import { BrowserNavigation, requestIdOrNull, resumePath } from '../session/flow';
+import { WebAuthn } from '../session/webauthn';
 import { PageFrame } from './page-frame';
 import { NoSignInStatement, NoSignInText } from './no-sign-in-text';
 
@@ -138,6 +139,17 @@ interface Problem {
             </button>
           </form>
 
+          @if (passkeys && (step() === 'email' || confirming())) {
+            <button
+              class="hd-button hd-button--secondary hd-button--block"
+              type="button"
+              [attr.aria-disabled]="busy()"
+              (click)="usePasskey(id)"
+            >
+              Use a passkey
+            </button>
+          }
+
           @if (step() === 'password') {
             <p>
               <a class="hd-link" [href]="'/account/reset?request_id=' + id">Forgot password?</a>
@@ -163,6 +175,10 @@ interface Problem {
 export class LoginPage {
   private readonly api = inject(SessionApi);
   private readonly navigation = inject(BrowserNavigation);
+  private readonly webAuthn = inject(WebAuthn);
+  protected readonly passkeys = this.webAuthn.supported();
+  /** The account that "Confirm it is you" names. The passkey must belong to it (D90). */
+  private confirmSid: string | null = null;
   private readonly problemBox = viewChild<ElementRef<HTMLElement>>('problemBox');
   private readonly emailInput = viewChild<ElementRef<HTMLInputElement>>('emailInput');
   private readonly passwordInput = viewChild<ElementRef<HTMLInputElement>>('passwordInput');
@@ -224,6 +240,7 @@ export class LoginPage {
       this.email.set(email);
       this.fixed.set(true);
       this.confirming.set(known === null && named?.state === 'signed_in');
+      this.confirmSid = this.confirming() ? (named?.sid ?? null) : null;
       this.step.set('password');
     } else if (!state.another) {
       this.email.set(list?.login_hint ?? '');
@@ -280,6 +297,24 @@ export class LoginPage {
     }
   }
 
+  protected async usePasskey(requestId: string): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    this.problem.set(null);
+    try {
+      const started = await this.api.passkeyLoginOptions();
+      const credential = await this.webAuthn.get(started.options);
+      await this.api.passkeyLogin(started.challenge_id, credential, this.confirmSid);
+      this.crossing.set(true);
+      this.navigation.assign(resumePath(requestId));
+    } catch (e) {
+      this.show({ message: passkeyMessageFor(e), field: null, refused: isRefusal(e) });
+      this.busy.set(false);
+    }
+  }
+
   protected value(event: Event): string {
     return (event.target as HTMLInputElement).value;
   }
@@ -309,6 +344,14 @@ export class LoginPage {
 /** A refusal is Heimdall's answer to the attempt: wrong credentials (401) or throttled (429). */
 export function isRefusal(error: unknown): boolean {
   return error instanceof SessionApiError && (error.status === 401 || error.status === 429);
+}
+
+/** A browser error means that no passkey was used: the user cancelled, or has none here. */
+function passkeyMessageFor(error: unknown): string {
+  if (!(error instanceof SessionApiError)) {
+    return 'No passkey was used. Try again, or use your password.';
+  }
+  return error.status === 401 ? 'Heimdall did not accept this passkey.' : messageFor(error);
 }
 
 /** The texts of the U4 state table. The same text for an unknown account and a wrong password. */

@@ -72,7 +72,13 @@ jobs:
         env:
           HEIMDALL_BROWSER_TESTS: "1"
           HEIMDALL_BROWSER: ${{ matrix.engine }}
-        run: >
-          dotnet test tests/Heimdall.IntegrationTests --configuration Release
-          --filter "FullyQualifiedName~IntegrationTests.Browser."
-          -- RunConfiguration.TreatNoTestsAsError=true
+        shell: bash
+        run: |
+          dotnet test tests/Heimdall.IntegrationTests --configuration Release \
+            --filter "FullyQualifiedName~IntegrationTests.Browser." \
+            -- RunConfiguration.TreatNoTestsAsError=true | tee browser-tests.log
+
+          # Chromium runs every browser test, also the passkey test. A skip there must fail.
+          if [[ "$HEIMDALL_BROWSER" == chromium ]]; then
+            grep -E "Skipped: +0," browser-tests.log
+          fi

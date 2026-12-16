@@ -20,3 +20,11 @@ public sealed class BrowserTheoryAttribute : TheoryAttribute
 {
     public BrowserTheoryAttribute() => Skip = new BrowserFactAttribute().Skip;
 }
+
+/// <summary>A browser test that needs Chromium, for example for its virtual authenticator. It skips in the other engines.</summary>
+public sealed class ChromiumFactAttribute : FactAttribute
+{
+    public ChromiumFactAttribute() => Skip = (Environment.GetEnvironmentVariable("HEIMDALL_BROWSER") ?? "chromium") == "chromium"
+        ? new BrowserFactAttribute().Skip
+        : "Only Chromium has a virtual authenticator.";
+}

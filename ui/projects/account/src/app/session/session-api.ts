@@ -31,6 +31,28 @@ export interface AccountApps {
   readonly apps: readonly AllowedApp[];
 }
 
+export interface Passkey {
+  readonly id: string;
+  readonly name: string;
+  /** Unix seconds. */
+  readonly created_at: number;
+  /** Unix seconds, or null before the first sign-in. */
+  readonly last_used_at: number | null;
+}
+
+/** The passkeys of one signed-in account of this browser. */
+export interface AccountPasskeys {
+  readonly sid: string;
+  readonly email: string;
+  readonly passkeys: readonly Passkey[];
+}
+
+/** The options for the browser, and the ID of the challenge that they hold. */
+export interface PasskeyChallenge {
+  readonly challenge_id: string;
+  readonly options: unknown;
+}
+
 /** One account of this browser. */
 export interface Account {
   readonly sid: string;
@@ -164,6 +186,48 @@ export class SessionApi {
     return this.call(
       this.http.post<{ readonly redirect_to: string }>(`${SESSION_API}/logout`, {
         logout_request: logoutRequest,
+        sid,
+      }),
+    );
+  }
+
+  /** The passkeys of each signed-in account of this browser. */
+  passkeys(): Promise<{ readonly accounts: readonly AccountPasskeys[] }> {
+    return this.call(
+      this.http.get<{ readonly accounts: readonly AccountPasskeys[] }>(`${SESSION_API}/passkeys`),
+    );
+  }
+
+  /** Starts a registration. Heimdall refuses it when the sign-in is not recent (D85). */
+  passkeyOptions(sid: string): Promise<PasskeyChallenge> {
+    return this.call(this.http.post<PasskeyChallenge>(`${SESSION_API}/passkeys/options`, { sid }));
+  }
+
+  addPasskey(sid: string, challengeId: string, name: string, credential: unknown): Promise<void> {
+    return this.call(
+      this.http.post<void>(`${SESSION_API}/passkeys`, {
+        sid,
+        challenge_id: challengeId,
+        name,
+        credential,
+      }),
+    );
+  }
+
+  removePasskey(sid: string, id: string): Promise<void> {
+    return this.call(this.http.post<void>(`${SESSION_API}/passkeys/remove`, { sid, id }));
+  }
+
+  passkeyLoginOptions(): Promise<PasskeyChallenge> {
+    return this.call(this.http.post<PasskeyChallenge>(`${SESSION_API}/passkey-login/options`, {}));
+  }
+
+  /** With a `sid`, the passkey must belong to that account (D90). */
+  passkeyLogin(challengeId: string, credential: unknown, sid: string | null): Promise<void> {
+    return this.call(
+      this.http.post<void>(`${SESSION_API}/passkey-login`, {
+        challenge_id: challengeId,
+        credential,
         sid,
       }),
     );
