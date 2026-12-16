@@ -55,6 +55,12 @@ The server never applies migrations. For each release:
 
 During a rolling update, the old servers run against the new schema for a short time. Write each migration so that the previous server version still works with it. Add a column or a table in one release. Remove the old one in a later release.
 
+CI checks the migrations on each pull request:
+
+- `MigrationTests` fails when the model has a change with no migration.
+- The integration tests apply every migration to an empty database. `RowLevelSecurityTests` then checks each tenant-owned table.
+- The `rolling-update` job runs the integration tests of the base branch against the new migrations (`tools/ci/rolling-update.sh <base commit>`). It covers only what those tests use. It does not cover data that an existing database already holds.
+
 A new tenant-owned table needs the grants and the row-level security policies in its migration. A test (`RowLevelSecurityTests`) fails the build when a tenant-owned table has no policy.
 
 ## Signing keys

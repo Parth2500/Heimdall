@@ -14,6 +14,7 @@ on:
       - "dotnet-tools.json"
       - ".editorconfig"
       - ".github/workflows/ci.yml"
+      - "tools/ci/**"
   pull_request:
     paths:
       - "src/**"
@@ -24,6 +25,7 @@ on:
       - "dotnet-tools.json"
       - ".editorconfig"
       - ".github/workflows/ci.yml"
+      - "tools/ci/**"
 
 # A new push to a pull request (also a Dependabot rebase) cancels its older run. A run on main is never cancelled,
 # because it tests the merged commit.
@@ -69,3 +71,28 @@ jobs:
 
       - name: Test
         run: dotnet test Heimdall.slnx --configuration Release --no-build --verbosity normal
+
+  # During a rolling update the old servers run against the new schema (docs/operations.md, Migrations).
+  rolling-update:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      # The whole history, so that the script can read the base commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json', 'dotnet-tools.json') }}
+
+      - name: Run the base tests against the new migrations
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: tools/ci/rolling-update.sh "$BASE_SHA"
