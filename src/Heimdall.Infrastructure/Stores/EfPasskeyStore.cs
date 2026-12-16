@@ -1,5 +1,6 @@
 using Heimdall.Application.Common;
 using Heimdall.Application.Passkeys;
+using Heimdall.Domain.Common;
 using Heimdall.Domain.Users;
 using Heimdall.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -19,16 +20,37 @@ internal sealed class EfPasskeyStore : IPasskeyStore
 
     public void Add(Passkey passkey) => _db.Passkeys.Add(passkey);
 
-    public async Task SaveChangesAsync(CancellationToken cancellationToken)
+    public async Task<bool> TrySaveAsync(Guid tenantId, TokenHash sessionHash, CancellationToken cancellationToken)
     {
-        try
+        var idHash = sessionHash.AsSpan().ToArray();
+        var transaction = await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using (transaction.ConfigureAwait(false))
         {
-            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            _db.ChangeTracker.Clear();
-            throw new ConcurrentUpdateException("This credential is already registered.", exception);
+            var live = await _db.Database.SqlQuery<int>(
+                $"""
+                SELECT 1 AS "Value" FROM sessions
+                WHERE  tenant_id = {tenantId} AND id_hash = {idHash} AND revoked_at IS NULL
+                FOR SHARE
+                """)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            if (live.Count == 0)
+            {
+                _db.ChangeTracker.Clear();
+                return false;
+            }
+
+            try
+            {
+                await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            {
+                _db.ChangeTracker.Clear();
+                throw new ConcurrentUpdateException("This credential is already registered.", exception);
+            }
+
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return true;
         }
     }
 

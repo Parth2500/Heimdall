@@ -1,0 +1,133 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Heimdall.Api.Hosting;
+using Heimdall.Application.Passkeys;
+using Microsoft.AspNetCore.Antiforgery;
+
+namespace Heimdall.Api.Endpoints;
+
+/// <summary>The passkey endpoints of the session API (docs/passkey-design.md, section 5).</summary>
+internal static partial class SessionEndpoints
+{
+    private static void MapPasskeys(RouteGroupBuilder group)
+    {
+        group.MapPost("/passkeys/options", PasskeyOptionsAsync)
+            .WithSummary("Starts a passkey registration for a signed-in account of this browser. The sign-in must be recent (D85).")
+            .Accepts<PasskeyOptionsBody>("application/json")
+            .Produces<PasskeyChallengeBody>()
+            .Produces<ErrorBody>(StatusCodes.Status400BadRequest)
+            .Produces<ErrorBody>(StatusCodes.Status403Forbidden)
+            .Produces<ErrorBody>(StatusCodes.Status409Conflict)
+            .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType)
+            .Produces(StatusCodes.Status429TooManyRequests);
+        group.MapPost("/passkeys", RegisterPasskeyAsync)
+            .WithSummary("Finishes a passkey registration with the answer of the authenticator.")
+            .Accepts<RegisterPasskeyBody>("application/json")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ErrorBody>(StatusCodes.Status400BadRequest)
+            .Produces<ErrorBody>(StatusCodes.Status403Forbidden)
+            .Produces<ErrorBody>(StatusCodes.Status409Conflict)
+            .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType)
+            .Produces(StatusCodes.Status429TooManyRequests);
+    }
+
+    private static async Task<IResult> PasskeyOptionsAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        PasskeyRegistration passkeys,
+        ClientRateLimiter limiter,
+        ILoggerFactory loggers)
+    {
+        var (refused, body) = await ReadPasskeyRequestAsync<PasskeyOptionsBody>(context, antiforgery, limiter, loggers).ConfigureAwait(false);
+        if (refused is not null)
+        {
+            return refused;
+        }
+
+        var result = await passkeys.StartAsync(
+            TenantResolutionMiddleware.GetRequestContext(context),
+            context.Request.Cookies[SessionCookie],
+            body?.Sid,
+            context.RequestAborted).ConfigureAwait(false);
+        if (result.Failure != PasskeyFailure.None)
+        {
+            return PasskeyError(result.Failure);
+        }
+
+        using var options = JsonDocument.Parse(result.OptionsJson!);
+        return Results.Json(new PasskeyChallengeBody(result.ChallengeId!, options.RootElement.Clone()), Json);
+    }
+
+    private static async Task<IResult> RegisterPasskeyAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        PasskeyRegistration passkeys,
+        ClientRateLimiter limiter,
+        ILoggerFactory loggers)
+    {
+        var (refused, body) = await ReadPasskeyRequestAsync<RegisterPasskeyBody>(context, antiforgery, limiter, loggers).ConfigureAwait(false);
+        if (refused is not null)
+        {
+            return refused;
+        }
+
+        var failure = await passkeys.FinishAsync(
+            TenantResolutionMiddleware.GetRequestContext(context),
+            context.Request.Cookies[SessionCookie],
+            body?.Sid,
+            body?.ChallengeId,
+            body?.Name,
+            body?.Credential?.GetRawText(),
+            context.RequestAborted).ConfigureAwait(false);
+        return failure == PasskeyFailure.None ? Results.NoContent() : PasskeyError(failure);
+    }
+
+    /// <summary>The CSRF checks, then the per-IP limit, then the body.</summary>
+    private static async Task<(IResult? Refused, T? Body)> ReadPasskeyRequestAsync<T>(
+        HttpContext context, IAntiforgery antiforgery, ClientRateLimiter limiter, ILoggerFactory loggers)
+        where T : class
+    {
+        var logger = loggers.CreateLogger(typeof(SessionEndpoints));
+        OAuthResponses.NoStore(context.Response);
+
+        if (await RefuseBrowserRequestAsync(context, antiforgery, logger).ConfigureAwait(false) is { } refused)
+        {
+            return (refused, null);
+        }
+
+        if (!limiter.TryAcquireLogin(context, out var retryAfter))
+        {
+            await RateLimits.WriteRejectedAsync(context, retryAfter).ConfigureAwait(false);
+            return (Results.Empty, null);
+        }
+
+        try
+        {
+            return (null, await context.Request.ReadFromJsonAsync<T>(Json, context.RequestAborted).ConfigureAwait(false));
+        }
+        catch (Exception exception) when (exception is JsonException or BadHttpRequestException)
+        {
+            LogRefused(logger, "malformed or oversized body");
+            return (Error(StatusCodes.Status400BadRequest, "invalid_request"), null);
+        }
+    }
+
+    private static IResult PasskeyError(PasskeyFailure failure) => failure switch
+    {
+        PasskeyFailure.ReauthenticationRequired => Error(StatusCodes.Status403Forbidden, "reauthentication_required"),
+        PasskeyFailure.LimitReached => Error(StatusCodes.Status409Conflict, "passkey_limit"),
+        _ => Error(StatusCodes.Status400BadRequest, "invalid_request"),
+    };
+
+    private sealed record PasskeyOptionsBody([property: JsonPropertyName("sid")] string? Sid);
+
+    private sealed record PasskeyChallengeBody(
+        [property: JsonPropertyName("challenge_id")] string ChallengeId,
+        [property: JsonPropertyName("options")] JsonElement Options);
+
+    private sealed record RegisterPasskeyBody(
+        [property: JsonPropertyName("sid")] string? Sid,
+        [property: JsonPropertyName("challenge_id")] string? ChallengeId,
+        [property: JsonPropertyName("name")] string? Name,
+        [property: JsonPropertyName("credential")] JsonElement? Credential);
+}

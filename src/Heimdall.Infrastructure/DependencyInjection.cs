@@ -80,6 +80,7 @@ public static class DependencyInjection
         services.AddScoped<IPasswordResetStore, EfPasswordResetStore>();
         services.AddScoped<IConsentStore, EfConsentStore>();
         services.AddScoped<IPasskeyStore, EfPasskeyStore>();
+        services.AddSingleton<IWebAuthn, WebAuthn.Fido2WebAuthn>();
         services.AddScoped<IWebAuthnChallengeStore, EfWebAuthnChallengeStore>();
         services.AddSingleton<ISecurityAlerts, LoggingSecurityAlerts>();
         services.TryAddSingleton(new PasswordHashingOptions());

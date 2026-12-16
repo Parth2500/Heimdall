@@ -11,7 +11,7 @@ internal sealed class EmailOutboxConfiguration : IEntityTypeConfiguration<EmailO
         builder.ToTable("email_outbox", t =>
         {
             t.HasCheckConstraint("ck_email_outbox_attempts", "attempts >= 0");
-            t.HasCheckConstraint("ck_email_outbox_template", "template BETWEEN 1 AND 5");
+            t.HasCheckConstraint("ck_email_outbox_template", "template BETWEEN 1 AND 6");
         });
 
         builder.HasKey(r => r.Id);

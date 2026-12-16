@@ -39,6 +39,7 @@ public static class AuditEventTypes
     public const string KeyActivated = "key.activated";
     public const string KeyRetired = "key.retired";
     public const string KeyRemoved = "key.removed";
+    public const string PasskeyRegistered = "passkey.registered";
 }
 
 /// <summary>

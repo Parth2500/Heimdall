@@ -5,6 +5,7 @@ using Heimdall.Api.Endpoints;
 using Heimdall.Application.Email;
 using Heimdall.Domain.Audit;
 using Heimdall.Domain.Tokens;
+using Heimdall.Domain.Users;
 using Heimdall.Infrastructure.Persistence;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -126,6 +127,17 @@ public sealed class PasswordResetTests
     private static Task<HttpResponseMessage> PasswordAsync(BrowserSession browser, string password = NewPassword) =>
         browser.SendAsync(HttpMethod.Post, "session/v1/challenge/password", JsonContent.Create(new { password }));
 
+    private static async Task AddPasskeyAsync(Setup setup)
+    {
+        await using var scope = setup.Api.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantScope>().Set(setup.Tenant.Tenant.Id);
+        var db = scope.ServiceProvider.GetRequiredService<HeimdallDbContext>();
+        var userId = await db.Users.Select(u => u.Id).SingleAsync();
+        db.Passkeys.Add(Passkey.Register(
+            Guid.CreateVersion7(), setup.Tenant.Tenant.Id, userId, [1, 2, 3], [4], 0, Guid.Empty, "Thief", false, false, setup.Api.Time.GetUtcNow()));
+        await db.SaveChangesAsync();
+    }
+
     private sealed record Mail(EmailTemplate Template, string Recipient, EmailValues Values);
 
     private static async Task<List<Mail>> MailsAsync(Setup setup)
@@ -158,6 +170,7 @@ public sealed class PasswordResetTests
         var ownerToken = await RefreshTokenOfAsync(setup, setup.Owner);
         var thiefToken = await RefreshTokenOfAsync(setup, setup.Thief);
         Assert.True(await SessionIsValidAsync(setup.Owner));
+        await AddPasskeyAsync(setup);
         var (visitor, code) = await StartAsync(setup);
         using var _ = visitor;
 
@@ -193,6 +206,7 @@ public sealed class PasswordResetTests
         await using var scope = setup.Api.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantScope>().Set(setup.Tenant.Tenant.Id);
         var db = scope.ServiceProvider.GetRequiredService<HeimdallDbContext>();
+        Assert.Equal(0, await db.Passkeys.CountAsync()); // D88
         var families = await db.TokenFamilies.AsNoTracking().ToListAsync();
         Assert.Equal(2, families.Count);
         Assert.All(families, f => Assert.Equal(FamilyRevocationReason.PasswordReset, f.RevocationReason));

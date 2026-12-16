@@ -1,6 +1,7 @@
 using Heimdall.Application.Common;
 using Heimdall.Application.Passkeys;
 using Heimdall.Domain.Common;
+using Heimdall.Domain.Sessions;
 using Heimdall.Domain.Users;
 using Heimdall.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +31,7 @@ public sealed class PasskeyStoreTests
         var user = User.Create(Guid.CreateVersion7(), tenant.Id, "alice@example.com", "$argon2id$not-a-real-hash", Now);
         db.Tenants.AddRange(tenant, other);
         db.Users.Add(user);
+        db.Sessions.Add(Session.Start(TokenHash.Compute(user.Id.ToString()), "AAAAAAAAAAAAAAAAAAAAAA", tenant.Id, user.Id, TimeSpan.FromHours(1), Now));
         await db.SaveChangesAsync();
         return (tenant.Id, other.Id, user.Id);
     }
@@ -50,8 +52,7 @@ public sealed class PasskeyStoreTests
         {
             var store = s.GetRequiredService<IPasskeyStore>();
             store.Add(passkey);
-            await store.SaveChangesAsync(CancellationToken.None);
-            return true;
+            return await store.TrySaveAsync(passkey.TenantId, TokenHash.Compute(passkey.UserId.ToString()), CancellationToken.None);
         });
 
     [DockerFact]
@@ -68,6 +69,23 @@ public sealed class PasskeyStoreTests
         Assert.Equal(user, (await Find(tenant))!.UserId);
         Assert.Null(await Find(other));
         await Assert.ThrowsAsync<ConcurrentUpdateException>(() => SaveAsync(services, NewPasskey(tenant, user, credential)));
+    }
+
+    [DockerFact]
+    public async Task A_passkey_is_not_saved_without_a_live_session()
+    {
+        var (tenant, _, user) = await SetUpAsync();
+        await using var services = _postgres.CreateServices();
+
+        var saved = await InAsync(services, tenant, async s =>
+        {
+            var store = s.GetRequiredService<IPasskeyStore>();
+            store.Add(NewPasskey(tenant, user, Guid.NewGuid().ToByteArray()));
+            return await store.TrySaveAsync(tenant, TokenHash.Compute("ended"), CancellationToken.None);
+        });
+
+        Assert.False(saved);
+        Assert.Empty(await InAsync(services, tenant, s => s.GetRequiredService<IPasskeyStore>().ListAsync(tenant, user, CancellationToken.None)));
     }
 
     [DockerFact]
