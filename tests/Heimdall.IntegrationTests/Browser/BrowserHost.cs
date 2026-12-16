@@ -82,8 +82,8 @@ public sealed class BrowserHost : IAsyncLifetime, IAsyncDisposable
     }
 
     /// <summary>A new browser profile: no cookies and no storage.</summary>
-    public Task<IBrowserContext> NewContextAsync() =>
-        _browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
+    public Task<IBrowserContext> NewContextAsync(ColorScheme theme = ColorScheme.Light) =>
+        _browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true, ColorScheme = theme });
 
     ValueTask IAsyncDisposable.DisposeAsync() => new(DisposeAsync());
 

@@ -17,10 +17,12 @@ public sealed class AccessibilityTests(BrowserHost host) : BrowserTest(host)
 
     private readonly List<string> _found = [];
 
-    [BrowserFact]
-    public async Task Sign_in_has_no_violation_in_any_step_or_state()
+    [BrowserTheory]
+    [InlineData(ColorScheme.Light)]
+    [InlineData(ColorScheme.Dark)]
+    public async Task Sign_in_has_no_violation_in_any_step_or_state(ColorScheme theme)
     {
-        await using var context = await NewContextAsync();
+        await using var context = await NewContextAsync(theme);
         var page = await context.NewPageAsync();
         await page.GotoAsync(Authorize());
         await CheckAsync(page, page.GetByLabel("Email address"), "sign-in, email");
@@ -45,10 +47,12 @@ public sealed class AccessibilityTests(BrowserHost host) : BrowserTest(host)
         AssertNoViolation();
     }
 
-    [BrowserFact]
-    public async Task Sign_up_reset_and_error_pages_have_no_violation()
+    [BrowserTheory]
+    [InlineData(ColorScheme.Light)]
+    [InlineData(ColorScheme.Dark)]
+    public async Task Sign_up_reset_and_error_pages_have_no_violation(ColorScheme theme)
     {
-        await using var context = await NewContextAsync();
+        await using var context = await NewContextAsync(theme);
         var page = await context.NewPageAsync();
 
         await page.GotoAsync(Authorize());
@@ -67,10 +71,12 @@ public sealed class AccessibilityTests(BrowserHost host) : BrowserTest(host)
         AssertNoViolation();
     }
 
-    [BrowserFact]
-    public async Task Pages_of_a_signed_in_user_have_no_violation()
+    [BrowserTheory]
+    [InlineData(ColorScheme.Light)]
+    [InlineData(ColorScheme.Dark)]
+    public async Task Pages_of_a_signed_in_user_have_no_violation(ColorScheme theme)
     {
-        await using var context = await NewContextAsync();
+        await using var context = await NewContextAsync(theme);
         var page = await context.NewPageAsync();
         await SignInAsync(page);
 
@@ -163,20 +169,16 @@ public sealed class AccessibilityTests(BrowserHost host) : BrowserTest(host)
         await page.WaitForURLAsync(new Regex("^https://demo\\.localhost:4300/"));
     }
 
-    /// <summary>Checks one state in the day theme and in the night theme. All findings come out together.</summary>
+    /// <summary>Checks one state. All findings of a test come out together.</summary>
     private async Task CheckAsync(IPage page, ILocator ready, string state)
     {
         await Expect(ready.First).ToBeVisibleAsync();
-        foreach (var theme in new[] { ColorScheme.Light, ColorScheme.Dark })
-        {
-            await page.EmulateMediaAsync(new() { ColorScheme = theme, ReducedMotion = ReducedMotion.Reduce });
-            // A color transition after the theme change would give axe one theme's text on the other's background.
-            await page.EvaluateAsync(
-                "() => Promise.allSettled(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished))");
-            var result = await page.RunAxe(Wcag);
-            _found.AddRange(result.Violations.Select(v =>
-                $"{state} ({theme}): {v.Id} at {string.Join(", ", v.Nodes.Select(n => $"{n.Target} {n.Any.FirstOrDefault()?.Message}"))}"));
-        }
+        // A color transition that is not done would give axe a color that the user sees for 120 ms only.
+        await page.EvaluateAsync(
+            "() => Promise.allSettled(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished))");
+        var result = await page.RunAxe(Wcag);
+        _found.AddRange(result.Violations.Select(v =>
+            $"{state}: {v.Id} at {string.Join(", ", v.Nodes.Select(n => $"{n.Target} {n.Any.FirstOrDefault()?.Message}"))}"));
     }
 
     private void AssertNoViolation() => Assert.True(_found.Count == 0, string.Join(Environment.NewLine, _found));
