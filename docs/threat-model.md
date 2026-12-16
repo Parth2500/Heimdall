@@ -597,6 +597,7 @@ Platform limits (D16). A tenant or client value must be inside these ranges. The
 | Rate limit, `/token` issuance, confidential client | 300 each minute for each authenticated client | Only the client's own successful issuances count. A caller with a wrong secret cannot use up another client's budget. |
 | Rate limit, `/token` issuance, public client | 30 each minute for each user of the client | The server asks after the code or refresh token matched. A refusal rolls back, so the value stays unused (DR-021). |
 | Rate limit, login | 5 attempts each minute for each IP | Each attempt costs one Argon2id hash, so successes count too. A request that the CSRF checks refuse takes no permit. The sign-in throttle for each account is a separate control. |
+| Rate limit, passkey requests | 20 each minute for each IP | The start of a passkey sign-in and each change of passkeys count here. The check of a passkey sign-in counts as a login (DR-024). |
 | Sign-in throttle for each account and source | 5 free failures, then 1 s doubling to 15 minutes | Configuration: `Heimdall:LoginThrottle`. A source with no failure for 24 hours starts again at zero. |
 | Rate limit, `/authorize` | 120 requests each minute for each IP | Each request can store an authorization request. |
 | Rate limit, `/userinfo` | 600 requests each minute for each IP | A backend that calls for many users shares one IP, so the limit is high. |

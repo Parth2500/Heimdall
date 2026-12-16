@@ -174,6 +174,7 @@ Each entry has `PermitLimit` and `Window` (1 minute by default). The counters ar
 | Key | Default `PermitLimit` | Counts |
 |---|---|---|
 | `Login` | 5 | Sign-in attempts for each IP. A request that the CSRF checks refuse does not count. |
+| `Passkey` | 20 | Passkey requests for each IP that check no sign-in: the start of a sign-in, and each change of passkeys. The check of a passkey sign-in counts in `Login`. |
 | `Authorize` | 120 | `/authorize` requests for each IP. |
 | `UserInfo` | 600 | `/userinfo` requests for each IP. |
 | `UserInfoSubject` | 120 | `/userinfo` reads for each user of a client, for a token that passed its checks. |

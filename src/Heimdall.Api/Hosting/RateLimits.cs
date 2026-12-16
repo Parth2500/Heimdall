@@ -28,6 +28,12 @@ public sealed class RateLimitOptions
     /// <summary>Sign-in attempts for each IP. Each attempt costs one Argon2id hash, success or failure.</summary>
     public RateLimit Login { get; set; } = new() { PermitLimit = 5 };
 
+    /// <summary>
+    /// The passkey requests of one IP that check no sign-in: the start of a sign-in, and each change of passkeys. No password
+    /// hash runs, but each one can read or write rows. The check of a passkey sign-in counts in <see cref="Login"/> (DR-024).
+    /// </summary>
+    public RateLimit Passkey { get; set; } = new() { PermitLimit = 20 };
+
     /// <summary>Sign-ups that one IP starts (D61). Each one can send an email, so the window is one hour.</summary>
     public RateLimit Challenge { get; set; } = new() { PermitLimit = 10, Window = TimeSpan.FromHours(1) };
 
@@ -70,7 +76,7 @@ public sealed class RateLimitOptions
     public IReadOnlyList<string> Validate()
     {
         var errors = new List<string>();
-        foreach (var (name, limit) in new[] { (nameof(Login), Login), (nameof(Authorize), Authorize), (nameof(Challenge), Challenge), (nameof(UserInfo), UserInfo), (nameof(ClientFailures), ClientFailures), (nameof(ClientIssuance), ClientIssuance), (nameof(UserInfoSubject), UserInfoSubject), (nameof(ClientIntrospection), ClientIntrospection), (nameof(PublicRevocation), PublicRevocation), (nameof(ClientRevocation), ClientRevocation), (nameof(PublicPush), PublicPush), (nameof(PublicClientUserIssuance), PublicClientUserIssuance) })
+        foreach (var (name, limit) in new[] { (nameof(Login), Login), (nameof(Passkey), Passkey), (nameof(Authorize), Authorize), (nameof(Challenge), Challenge), (nameof(UserInfo), UserInfo), (nameof(ClientFailures), ClientFailures), (nameof(ClientIssuance), ClientIssuance), (nameof(UserInfoSubject), UserInfoSubject), (nameof(ClientIntrospection), ClientIntrospection), (nameof(PublicRevocation), PublicRevocation), (nameof(ClientRevocation), ClientRevocation), (nameof(PublicPush), PublicPush), (nameof(PublicClientUserIssuance), PublicClientUserIssuance) })
         {
             if (limit.PermitLimit < 1)
             {
@@ -99,6 +105,7 @@ internal sealed class ClientRateLimiter : IDisposable
     private readonly PartitionedRateLimiter<string> _issuance;
     private readonly PartitionedRateLimiter<string> _login;
     private readonly PartitionedRateLimiter<string> _challenge;
+    private readonly PartitionedRateLimiter<string> _passkeys;
     private readonly PartitionedRateLimiter<string> _subjects;
     private readonly PartitionedRateLimiter<string> _introspection;
     private readonly PartitionedRateLimiter<string> _publicRevocations;
@@ -114,6 +121,7 @@ internal sealed class ClientRateLimiter : IDisposable
         _issuance = Create(_options.ClientIssuance);
         _login = Create(_options.Login);
         _challenge = Create(_options.Challenge);
+        _passkeys = Create(_options.Passkey);
         _subjects = Create(_options.UserInfoSubject);
         _introspection = Create(_options.ClientIntrospection);
         _publicRevocations = Create(_options.PublicRevocation);
@@ -131,6 +139,14 @@ internal sealed class ClientRateLimiter : IDisposable
     {
         using var lease = _login.AttemptAcquire(RateLimits.IpKey(context));
         retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : _options.Login.Window;
+        return lease.IsAcquired;
+    }
+
+    /// <summary>Takes one permit of <see cref="RateLimitOptions.Passkey"/>, after the CSRF checks, as for sign-in.</summary>
+    public bool TryAcquirePasskey(HttpContext context, out TimeSpan retryAfter)
+    {
+        using var lease = _passkeys.AttemptAcquire(RateLimits.IpKey(context));
+        retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : _options.Passkey.Window;
         return lease.IsAcquired;
     }
 
@@ -227,6 +243,7 @@ internal sealed class ClientRateLimiter : IDisposable
         _issuance.Dispose();
         _login.Dispose();
         _challenge.Dispose();
+        _passkeys.Dispose();
         _subjects.Dispose();
         _introspection.Dispose();
         _publicRevocations.Dispose();

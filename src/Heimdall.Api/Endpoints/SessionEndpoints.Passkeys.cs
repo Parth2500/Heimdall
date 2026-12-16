@@ -125,7 +125,7 @@ internal static partial class SessionEndpoints
         HeimdallMetrics metrics,
         ILoggerFactory loggers)
     {
-        var (refused, body) = await ReadPasskeyRequestAsync<PasskeyLoginBody>(context, antiforgery, limiter, loggers).ConfigureAwait(false);
+        var (refused, body) = await ReadPasskeyRequestAsync<PasskeyLoginBody>(context, antiforgery, limiter, loggers, signIn: true).ConfigureAwait(false);
         if (refused is not null)
         {
             return refused;
@@ -206,8 +206,9 @@ internal static partial class SessionEndpoints
     }
 
     /// <summary>The CSRF checks, then the per-IP limit, then the body.</summary>
+    /// <param name="signIn">True for the check of a passkey sign-in. It counts as a sign-in attempt (DR-024).</param>
     private static async Task<(IResult? Refused, T? Body)> ReadPasskeyRequestAsync<T>(
-        HttpContext context, IAntiforgery antiforgery, ClientRateLimiter limiter, ILoggerFactory loggers)
+        HttpContext context, IAntiforgery antiforgery, ClientRateLimiter limiter, ILoggerFactory loggers, bool signIn = false)
         where T : class
     {
         var logger = loggers.CreateLogger(typeof(SessionEndpoints));
@@ -218,7 +219,8 @@ internal static partial class SessionEndpoints
             return (refused, null);
         }
 
-        if (!limiter.TryAcquireLogin(context, out var retryAfter))
+        TimeSpan retryAfter;
+        if (!(signIn ? limiter.TryAcquireLogin(context, out retryAfter) : limiter.TryAcquirePasskey(context, out retryAfter)))
         {
             await RateLimits.WriteRejectedAsync(context, retryAfter).ConfigureAwait(false);
             return (Results.Empty, null);
