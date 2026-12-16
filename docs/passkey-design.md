@@ -1,8 +1,8 @@
 # Passkeys: Design Note (#31)
 
-Status: **Proposed** (2026-12-16). The owner has not approved it. No passkey code exists. After approval, the decisions P1 to P12 become D79 to D90 in the [threat model](threat-model.md), with DR-022.
+Status: **Approved** (2026-12-16). The owner approved the note and all five recommendations in section 8 (DR-022). P1 to P12 are D79 to D90 in the [threat model](threat-model.md). Build steps are in section 10.
 
-This note changes recorded text in three places when it is approved: D13 (a passkey is a second way to sign in), D14 (the password rules apply to passwords only), and the sign-in page in [frontend-design.md](frontend-design.md).
+This note changes recorded text in three places: D13 (a passkey is a second way to sign in), D14 (the password rules apply to passwords only), and the sign-in page in [frontend-design.md](frontend-design.md). The page text changes with build step 5.
 
 ## 1. Goal
 
