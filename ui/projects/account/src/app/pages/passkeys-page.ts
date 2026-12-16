@@ -5,6 +5,21 @@ import { AccountPasskeys, Passkey, SessionApi, SessionApiError } from '../sessio
 import { WebAuthn } from '../session/webauthn';
 import { PageFrame } from './page-frame';
 
+/** An error that is not from Heimdall is from the browser: it made no passkey. */
+function changeMessageFor(error: unknown): string {
+  if (!(error instanceof SessionApiError)) {
+    return (error as { name?: string } | null)?.name === 'InvalidStateError'
+      ? 'This device already has a passkey for this account.'
+      : 'No passkey was made. Try again.';
+  }
+  if (error.code === 'passkey_limit') {
+    return 'You have 10 passkeys. Remove one, then try again.';
+  }
+  return error.status === 429
+    ? 'Too many attempts from this network. Try again in a minute.'
+    : 'Heimdall did not make the change. Try again.';
+}
+
 /**
  * The passkeys of each signed-in account (#31, D85, D86). A change needs a recent sign-in. When
  * Heimdall asks for one, the page takes the password here and signs the same account in again.
@@ -256,10 +271,8 @@ export class PasskeysPage {
       if (code === 'reauthentication_required') {
         this.confirming.set(account);
         this.focusLater(() => this.passwordInput());
-      } else if (code === 'passkey_limit') {
-        this.show('You have 10 passkeys. Remove one, then try again.');
       } else {
-        this.show('Heimdall did not make the change. Try again.');
+        this.show(changeMessageFor(e));
       }
     } finally {
       this.busy.set(false);
