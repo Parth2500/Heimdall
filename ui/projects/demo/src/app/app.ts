@@ -26,6 +26,7 @@ import { DemoSession } from './auth/demo-session';
           <a routerLink="/userinfo" routerLinkActive="active" ariaCurrentWhenActive="page"
             >User info</a
           >
+          <a routerLink="/orders" routerLinkActive="active" ariaCurrentWhenActive="page">Orders</a>
           <a routerLink="/tokens" routerLinkActive="active" ariaCurrentWhenActive="page"
             >Refresh and theft</a
           >

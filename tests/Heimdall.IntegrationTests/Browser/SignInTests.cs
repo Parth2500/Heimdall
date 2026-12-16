@@ -40,6 +40,22 @@ public sealed class SignInTests(BrowserHost host) : BrowserTest(host)
         Assert.DoesNotContain("eyJ", await page.EvaluateAsync<string>("() => JSON.stringify({ ...sessionStorage, ...localStorage })"), StringComparison.Ordinal);
     }
 
+    /// <summary>One sign-in, two audiences: the API gets its own token with a DPoP proof (#43).</summary>
+    [BrowserFact]
+    public async Task The_demo_calls_the_sample_API_and_userinfo()
+    {
+        await using var context = await NewContextAsync();
+        var page = await context.NewPageAsync();
+        await SignInAsync(page);
+
+        await Link(page, "Orders").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Main)).ToContainTextAsync("Gjallarhorn");
+        await Link(page, "User info").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Main)).ToContainTextAsync(Host.Email);
+        await Link(page, "Orders").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Main)).ToContainTextAsync("Gjallarhorn");
+    }
+
     /// <summary>The flags of D11, as the browser stored them.</summary>
     [BrowserFact]
     public async Task The_session_cookie_has_the_D11_flags()

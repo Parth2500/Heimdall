@@ -254,6 +254,25 @@ public sealed class Client
         _resourceAudiences.Contains(tokenAudience, StringComparer.Ordinal) || string.Equals(ClientId, tokenClientId, StringComparison.Ordinal);
 
     /// <summary>
+    /// Sets the scopes that the client may ask for and the audiences of its tokens (D22). The development seed uses it
+    /// for a client that an older seed registered.
+    /// </summary>
+    public void UpdateAccess(IEnumerable<string> scopes, IEnumerable<string> audiences)
+    {
+        ArgumentNullException.ThrowIfNull(scopes);
+        ArgumentNullException.ThrowIfNull(audiences);
+
+        var values = audiences.Select(AudienceRules.Validate).Distinct(StringComparer.Ordinal).ToList();
+        if (_allowedGrantTypes.Contains(GrantType.ClientCredentials) && values.Count == 0)
+        {
+            throw new DomainException("A client with the client_credentials grant needs at least one audience.");
+        }
+
+        _allowedScopes = ScopeRules.Normalize(scopes);
+        _allowedAudiences = values;
+    }
+
+    /// <summary>
     /// Sets the audiences that the client serves (D37). Only a confidential client can have them, because only it can
     /// call introspection (D36). Each one meets the audience rules of D22.
     /// </summary>

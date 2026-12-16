@@ -1,4 +1,10 @@
-import { calculateJwkThumbprint, createRemoteJWKSet, decodeProtectedHeader, jwtVerify } from 'jose';
+import {
+  calculateJwkThumbprint,
+  createRemoteJWKSet,
+  decodeJwt,
+  decodeProtectedHeader,
+  jwtVerify,
+} from 'jose';
 import {
   DPoPState,
   ErrorResponse,
@@ -136,7 +142,13 @@ async function createManager(config: HeimdallConfig): Promise<UserManager> {
 /** Sign-in, silent renewal, and sign-out against one Heimdall tenant, for one user at a time. */
 export class HeimdallClient {
   private manager?: Promise<UserManager>;
-  private renewal?: Promise<User>;
+  /** The renewals that are not done, by resource. */
+  private readonly renewals = new Map<string, Promise<string>>();
+  private queue: Promise<unknown> = Promise.resolve();
+  /** The access tokens by audience. A Heimdall token names one audience (D22). */
+  private readonly accessTokens = new Map<string, { token: string; expiresAt: number }>();
+  /** The audience of the token from the sign-in: the one that a call with no resource asks for. */
+  private defaultAudience?: string;
   private failure?: { readonly error: unknown; readonly until: number };
   private readonly listeners: ((tokens: HeimdallTokens) => void)[] = [];
 
@@ -187,31 +199,31 @@ export class HeimdallClient {
 
   /**
    * An access token that is valid now. It renews with the refresh token when it must. It never
-   * opens a page.
+   * opens a page. `resource` names the API of the token (RFC 8707); without it, the token is for
+   * the default audience of the client.
    * @throws {InteractionRequiredError} The user must sign in again.
    */
-  async acquireTokenSilent(options: { forceRefresh?: boolean } = {}): Promise<string> {
+  async acquireTokenSilent(
+    options: { forceRefresh?: boolean; resource?: string } = {},
+  ): Promise<string> {
     const manager = await this.ready();
     const user = await manager.getUser();
     if (!user) {
       throw new InteractionRequiredError();
     }
-    const fresh = (user.expires_in ?? 0) > RENEW_WITHIN_SECONDS;
-    if (fresh && !options.forceRefresh) {
-      return user.access_token;
-    }
-    // Without a refresh token, the library would try an iframe.
-    if (!user.refresh_token) {
-      throw new InteractionRequiredError();
+    const cached = this.cached(user, options.resource);
+    const left = cached ? cached.expiresAt - Date.now() / 1000 : 0;
+    if (cached && left > RENEW_WITHIN_SECONDS && !options.forceRefresh) {
+      return cached.token;
     }
     // Heimdall is down or limits the rate. A caller with a timer must not add to that.
     if (!options.forceRefresh && this.failure && Date.now() < this.failure.until) {
-      if ((user.expires_in ?? 0) > 0) {
-        return user.access_token;
+      if (cached && left > 0) {
+        return cached.token;
       }
       throw this.failure.error;
     }
-    return (await this.renew(manager)).access_token;
+    return this.renew(manager, options.resource);
   }
 
   /** Revokes the refresh token, then ends the session at Heimdall (RP-initiated logout). */
@@ -228,6 +240,7 @@ export class HeimdallClient {
 
   /** Drops every token in memory without a call to Heimdall. */
   async clearSession(): Promise<void> {
+    this.accessTokens.clear();
     await (await this.ready()).removeUser();
   }
 
@@ -242,9 +255,14 @@ export class HeimdallClient {
     return this.loginRedirect({ prompt: 'select_account' });
   }
 
+  /** The tokens of the session. The access token is the one for the default audience. */
   async getTokens(): Promise<HeimdallTokens | null> {
     const user = await (await this.ready()).getUser();
-    return user ? tokensOf(user) : null;
+    if (!user) {
+      return null;
+    }
+    const cached = this.cached(user, undefined);
+    return { ...tokensOf(user), accessToken: cached?.token ?? user.access_token };
   }
 
   /**
@@ -289,6 +307,9 @@ export class HeimdallClient {
       await manager.removeUser();
       throw error;
     }
+    // A new sign-in can be another user. No token of the old one may stay.
+    this.accessTokens.clear();
+    this.defaultAudience = audienceOf(user!.access_token);
     return accountOf(this.announce(user));
   }
 
@@ -297,24 +318,56 @@ export class HeimdallClient {
     return this.manager;
   }
 
-  /** All callers share one refresh request, because a refresh token works once. */
-  private renew(manager: UserManager): Promise<User> {
-    this.renewal ??= this.refresh(manager).finally(() => (this.renewal = undefined));
-    return this.renewal;
+  private cached(
+    user: User,
+    resource: string | undefined,
+  ): { token: string; expiresAt: number } | undefined {
+    const audience = resource ?? this.defaultAudience;
+    if (audience === undefined) {
+      return { token: user.access_token, expiresAt: Date.now() / 1000 + (user.expires_in ?? 0) };
+    }
+    return this.accessTokens.get(audience);
   }
 
-  private async refresh(manager: UserManager): Promise<User> {
+  /**
+   * A refresh token works once. So callers for one resource share a request, and requests for
+   * different resources run one after the other.
+   */
+  private renew(manager: UserManager, resource: string | undefined): Promise<string> {
+    const key = resource ?? this.defaultAudience ?? '';
+    let renewal = this.renewals.get(key);
+    if (!renewal) {
+      renewal = this.queue
+        .then(() => this.refresh(manager, resource))
+        .finally(() => this.renewals.delete(key));
+      this.queue = renewal.catch(() => undefined);
+      this.renewals.set(key, renewal);
+    }
+    return renewal;
+  }
+
+  private async refresh(manager: UserManager, resource: string | undefined): Promise<string> {
+    // Without a refresh token, the library would try an iframe.
+    if (!(await manager.getUser())?.refresh_token) {
+      throw new InteractionRequiredError();
+    }
     try {
-      const user = this.announce((await manager.signinSilent()) ?? undefined);
+      const answer = await manager.signinSilent(resource ? { resource } : undefined);
+      const user = this.announce(answer ?? undefined);
       this.failure = undefined;
-      return user;
+      return user.access_token;
     } catch (error) {
+      const code = error instanceof ErrorResponse ? error.error : null;
       // Only invalid_grant ends the session. A network error or 429 leaves the token unused.
-      if (error instanceof ErrorResponse && error.error === 'invalid_grant') {
+      if (code === 'invalid_grant') {
+        this.accessTokens.clear();
         await manager.removeUser();
         throw new InteractionRequiredError();
       }
-      this.failure = { error, until: Date.now() + RETRY_AFTER_MS };
+      // invalid_target is about one resource, so it does not hold back the others.
+      if (code !== 'invalid_target') {
+        this.failure = { error, until: Date.now() + RETRY_AFTER_MS };
+      }
       throw error;
     }
   }
@@ -323,9 +376,26 @@ export class HeimdallClient {
     if (!user) {
       throw new InteractionRequiredError();
     }
+    const audience = audienceOf(user.access_token);
+    if (audience !== undefined) {
+      this.accessTokens.set(audience, {
+        token: user.access_token,
+        expiresAt: Date.now() / 1000 + (user.expires_in ?? 0),
+      });
+    }
     const tokens = tokensOf(user);
     this.listeners.forEach((listener) => listener(tokens));
     return user;
+  }
+}
+
+/** The `aud` claim of an access token, or undefined when the value is not such a JWT. */
+function audienceOf(accessToken: string): string | undefined {
+  try {
+    const { aud } = decodeJwt(accessToken);
+    return typeof aud === 'string' ? aud : undefined;
+  } catch {
+    return undefined;
   }
 }
 

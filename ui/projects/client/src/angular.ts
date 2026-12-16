@@ -9,15 +9,20 @@ import { CanActivateFn } from '@angular/router';
 import { from, switchMap } from 'rxjs';
 import { HeimdallClient, HeimdallConfig } from './heimdall-client';
 
-/** The URLs that get the access token. A request to another URL never gets it. */
-export const PROTECTED_URLS = new InjectionToken<readonly string[]>('heimdall protected URLs');
+/** A URL that gets an access token. With `resource`, the token is for that API (RFC 8707). */
+export type ProtectedUrl = string | { readonly url: string; readonly resource: string };
+
+/** The URLs that get an access token. A request to another URL never gets one. */
+export const PROTECTED_URLS = new InjectionToken<readonly ProtectedUrl[]>(
+  'heimdall protected URLs',
+);
 
 /** Set it on a request that must go without the token. */
 export const NO_TOKEN = new HttpContextToken<boolean>(() => false);
 
 export function provideHeimdall(
   config: HeimdallConfig,
-  protectedUrls: readonly string[] = [],
+  protectedUrls: readonly ProtectedUrl[] = [],
 ): EnvironmentProviders {
   return makeEnvironmentProviders([
     { provide: HeimdallClient, useFactory: () => new HeimdallClient(config) },
@@ -35,11 +40,15 @@ export const heimdallGuard: CanActivateFn = async () => {
   return false;
 };
 
-/** True when `url` is `allowed` or below it. A longer host or path name does not match. */
-export function isProtected(url: string, allowed: readonly string[], base: string): boolean {
+/** The entry of `allowed` that `url` is, or is below. A longer host or path name does not match. */
+export function protectionOf(
+  url: string,
+  allowed: readonly ProtectedUrl[],
+  base: string,
+): ProtectedUrl | undefined {
   const at = new URL(url, base);
-  return allowed.some((entry) => {
-    const root = new URL(entry, base);
+  return allowed.find((entry) => {
+    const root = new URL(typeof entry === 'string' ? entry : entry.url, base);
     const path = root.pathname.endsWith('/') ? root.pathname : root.pathname + '/';
     return (
       at.origin === root.origin && (at.pathname === root.pathname || at.pathname.startsWith(path))
@@ -50,13 +59,15 @@ export function isProtected(url: string, allowed: readonly string[], base: strin
 /** Adds `Authorization: DPoP` and a proof to requests for the protected URLs. */
 export const heimdallInterceptor: HttpInterceptorFn = (request, next) => {
   const allowed = inject(PROTECTED_URLS);
-  if (request.context.get(NO_TOKEN) || !isProtected(request.url, allowed, location.origin)) {
+  const entry = protectionOf(request.url, allowed, location.origin);
+  if (request.context.get(NO_TOKEN) || entry === undefined) {
     return next(request);
   }
+  const resource = typeof entry === 'string' ? undefined : entry.resource;
   const client = inject(HeimdallClient);
   const url = new URL(request.url, location.origin).href;
   return from(
-    client.acquireTokenSilent().then(async (token) => ({
+    client.acquireTokenSilent({ resource }).then(async (token) => ({
       Authorization: `DPoP ${token}`,
       DPoP: await client.dpopProof(request.method, url, token),
     })),

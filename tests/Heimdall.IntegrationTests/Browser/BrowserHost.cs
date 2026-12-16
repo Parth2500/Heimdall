@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Playwright;
 using System.Net;
 using System.Security.Cryptography;
@@ -25,6 +26,7 @@ public sealed class BrowserHost : IAsyncLifetime, IAsyncDisposable
     private readonly PostgresFixture _postgres = new();
     private HeimdallApiFactory? _heimdall;
     private WebApplication? _demo;
+    private WebApplication? _api;
     private IPlaywright? _playwright;
     private IBrowser? _browser;
     private X509Certificate2? _certificate;
@@ -68,6 +70,11 @@ public sealed class BrowserHost : IAsyncLifetime, IAsyncDisposable
         _demo.MapFallbackToFile("index.html", new StaticFileOptions { FileProvider = files });
         await _demo.StartAsync();
 
+        var api = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+        api.WebHost.ConfigureKestrel(kestrel => kestrel.ListenLocalhost(4301, listen => listen.UseHttps(certificate)));
+        _api = Heimdall.SampleApi.SampleApi.Build(api);
+        await _api.StartAsync();
+
         var engine = Environment.GetEnvironmentVariable("HEIMDALL_BROWSER") is { Length: > 0 } named ? named : "chromium";
 
         // Does nothing when this browser is already there. A CI runner also gets the system libraries.
@@ -95,6 +102,11 @@ public sealed class BrowserHost : IAsyncLifetime, IAsyncDisposable
         }
 
         _playwright?.Dispose();
+        if (_api is not null)
+        {
+            await _api.DisposeAsync();
+        }
+
         if (_demo is not null)
         {
             await _demo.DisposeAsync();

@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { CanMatchFn, Router, Routes } from '@angular/router';
 import { DemoSession } from './auth/demo-session';
 import { HomePage } from './pages/home-page';
+import { OrdersPage } from './pages/orders-page';
 import { TokensPage } from './pages/tokens-page';
 import { UserInfoPage } from './pages/userinfo-page';
 
@@ -16,6 +17,7 @@ export const routes: Routes = [
     canMatch: [signedIn],
     title: 'User info · Heimdall demo',
   },
+  { path: 'orders', component: OrdersPage, canMatch: [signedIn], title: 'Orders · Heimdall demo' },
   {
     path: 'tokens',
     component: TokensPage,
