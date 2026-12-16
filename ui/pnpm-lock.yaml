@@ -190,6 +190,9 @@ importers:
       angular-auth-oidc-client:
         specifier: ^22.0.3
         version: 22.0.3(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@angular/router@22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@angular/platform-browser@22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)))(rxjs@7.8.2))(rxjs@7.8.2)
+      oidc-client-ts:
+        specifier: 3.5.0
+        version: 3.5.0
       rxjs:
         specifier: ~7.8.0
         version: 7.8.2
@@ -209,9 +212,6 @@ importers:
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
-      oidc-client-ts:
-        specifier: 3.5.0
-        version: 3.5.0
       prettier:
         specifier: ^3.10.1
         version: 3.10.1

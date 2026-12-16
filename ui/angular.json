@@ -91,6 +91,21 @@
         }
       }
     },
+    "client": {
+      "projectType": "library",
+      "root": "projects/client",
+      "sourceRoot": "projects/client/src",
+      "prefix": "hdc",
+      "architect": {
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "projects/client/tsconfig.spec.json",
+            "buildTarget": "account:build:development"
+          }
+        }
+      }
+    },
     "account": {
       "projectType": "application",
       "schematics": {},
