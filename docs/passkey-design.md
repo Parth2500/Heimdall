@@ -59,7 +59,7 @@ New endpoints of the session API, all with the antiforgery, Origin, and JSON rul
 | `POST /session/v1/passkey-login/options` | Start a sign-in. |
 | `POST /session/v1/passkey-login` | Finish a sign-in. It works as `/session/v1/login` does (D13). |
 
-The sign-in endpoints use the per-IP rate limit of the password sign-in. `LoginThrottle` does not apply, because there is no secret that a caller can guess.
+The check of a passkey sign-in uses the per-IP rate limit of the password sign-in. The other passkey requests use a second per-IP limit, `Passkey` ([DR-024](decisions/024-passkey-rate-limit.md)). `LoginThrottle` does not apply, because there is no secret that a caller can guess.
 
 ## 6. Pages
 

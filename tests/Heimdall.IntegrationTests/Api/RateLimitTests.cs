@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -152,6 +153,34 @@ public sealed class RateLimitTests
         Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, second.StatusCode);
         await AssertRateLimitedAsync(third);
+    }
+
+    [DockerFact]
+    public async Task The_start_of_a_passkey_sign_in_leaves_the_sign_in_budget_alone()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var tenant = await api.AddTenantAsync();
+        await api.AddUserAsync(tenant, "alice@example.com", "correct horse battery staple");
+        await using var login = WithLimit(api, "Login", 1);
+        await using var host = WithLimit(login, "Passkey", 2);
+        using var browser = new BrowserSession(host, tenant.Host);
+        await browser.GetCsrfAsync();
+        Task<HttpResponseMessage> StartAsync() => browser.SendAsync(HttpMethod.Post, "session/v1/passkey-login/options", JsonContent.Create(new { }));
+        Task<HttpResponseMessage> FinishAsync() => browser.SendAsync(HttpMethod.Post, "session/v1/passkey-login", JsonContent.Create(new { }));
+
+        using var first = await StartAsync();
+        using var second = await StartAsync();
+        using var third = await StartAsync();
+        using var check = await FinishAsync();
+        using var password = await browser.LoginAsync("alice@example.com", "correct horse battery staple");
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        await AssertRateLimitedAsync(third);
+
+        // The check of a passkey sign-in is a sign-in attempt, so it takes the one permit that a password also needs.
+        Assert.Equal(HttpStatusCode.Unauthorized, check.StatusCode);
+        await AssertRateLimitedAsync(password);
     }
 
     [DockerFact]

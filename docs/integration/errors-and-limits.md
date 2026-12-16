@@ -67,6 +67,7 @@ Heimdall limits requests to protect itself. A refused request gets `429`, a `Ret
 |---|---|---|
 | `/authorize` | 120 each minute for each IP address | Every request. |
 | Login | 5 each minute for each IP address | Every sign-in attempt. |
+| Passkey | 20 each minute for each IP address | The start of a passkey sign-in, and each change of passkeys. The check of a passkey sign-in counts as a login. |
 | `/token` and `/revoke` failures | 60 each minute for each IP address | Failed requests only. Normal traffic does not count. |
 | `/token` issuance, confidential client | 300 each minute for each client | Successful token responses only. |
 | `/token` issuance, public client | 30 each minute for each user | A refused request keeps your code or refresh token unused. Send it again after `Retry-After`. |

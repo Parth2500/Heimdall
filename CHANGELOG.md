@@ -9,6 +9,7 @@ This file lists the changes that matter to a client developer or an operator. Th
 #### 2026-12-16
 
 - Added: passkey registration in the session API (#31): `POST /session/v1/passkeys/options` and `POST /session/v1/passkeys`. The sign-in must be at most 10 minutes old. The user gets an email. The account pages do not use it yet.
+- Changed: passkey requests have their own limit, 20 each minute for each IP (`Heimdall:RateLimits:Passkey`, DR-024). Only the check of a passkey sign-in uses the sign-in limit.
 - Added: the account pages offer passkeys (#31): "Use a passkey" at sign-in, and `/account/passkeys` to add and remove them.
 - Added: `GET /session/v1/passkeys` and `POST /session/v1/passkeys/remove` (#31). A removal needs a sign-in at most 10 minutes old, and the user gets an email.
 - Added: passkey sign-in in the session API (#31): `POST /session/v1/passkey-login/options` and `POST /session/v1/passkey-login`.
