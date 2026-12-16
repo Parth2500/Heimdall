@@ -26,11 +26,11 @@ public abstract class BrowserTest(BrowserHost host) : IDisposable
             _violations.Add(violation);
             return true;
         });
-        // Firefox asks for a favicon when it shows raw JSON. The policy blocks it, and no page needs it.
+        // Pages only. A browser shows raw JSON with its own viewer, which asks for things that the policy blocks.
         await context.AddInitScriptAsync(
             """
             addEventListener('securitypolicyviolation', e => {
-              if (!e.blockedURI.endsWith('/favicon.ico')) {
+              if (document.contentType === 'text/html') {
                 reportCspViolation(`${location.pathname}: ${e.violatedDirective} ${e.blockedURI}`);
               }
             });
