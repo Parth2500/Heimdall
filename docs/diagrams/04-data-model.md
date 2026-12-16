@@ -19,6 +19,8 @@ erDiagram
     clients ||--o{ backchannel_logouts : "gets a logout_token"
     users ||--o{ sessions : opens
     users ||--o{ consents : grants
+    users ||--o{ passkeys : "has (max 10)"
+    tenants ||--o{ webauthn_challenges : "waits for"
     users ||--o{ authorization_codes : "is subject of"
     users ||--o{ token_families : "is subject of"
     token_families ||--o{ refresh_tokens : contains
@@ -76,6 +78,7 @@ erDiagram
         uuid family_id FK
         text dpop_key_thumbprint
         char22 sid
+        text method
         timestamptz expires_at
         timestamptz redeemed_at
     }
@@ -100,6 +103,7 @@ erDiagram
         bytea id_hash PK
         char22 sid UK
         uuid user_id FK
+        text method
         timestamptz absolute_expires_at
         timestamptz revoked_at
     }
@@ -128,6 +132,23 @@ erDiagram
         text_array scopes
         timestamptz granted_at
         timestamptz revoked_at
+    }
+    passkeys {
+        uuid id PK
+        uuid user_id FK
+        bytea credential_id UK
+        bytea public_key
+        bigint sign_count
+        text name
+        timestamptz last_used_at
+    }
+    webauthn_challenges {
+        bytea id_hash PK
+        uuid tenant_id FK
+        text purpose
+        bytea challenge
+        bytea session_hash
+        timestamptz expires_at
     }
     signing_keys {
         uuid id PK

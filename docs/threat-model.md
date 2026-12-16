@@ -22,6 +22,7 @@ Each term has one meaning in this document. Do not use a synonym.
 | Authenticator | The device or the password manager that holds the private key of a passkey. |
 | RP ID | The host name that a passkey belongs to (D81). |
 | User verification | The authenticator checks the user, for example with a fingerprint or a PIN (D82). |
+| WebAuthn challenge | Random bytes that the authenticator signs. Heimdall stores each one and takes it once (D84). |
 | Client | An application that asks Heimdall for tokens. A client belongs to exactly one tenant. |
 | Public client | A client that cannot keep a secret (single-page app, mobile app). |
 | Confidential client | A client that can keep a secret (server application). |
@@ -474,7 +475,7 @@ Additional decisions for this boundary:
 
 | STRIDE | Threat | Mitigation |
 |---|---|---|
-| **Spoofing** | Credential stuffing: an attacker tries leaked passwords from other sites. | Heimdall limits sign-in attempts for each IP. It throttles failures for each account and source: after 5 failures, the wait doubles with each failure, up to 15 minutes. During a wait, Heimdall does not check the password, so guessing makes no progress. The attempt costs one dummy hash and gets the generic failure, so a throttled account looks like any failed sign-in. It does not lock the account (see denial of service). It checks passwords against a breached-password list (D14). Multi-factor authentication with WebAuthn comes in Phase 3. |
+| **Spoofing** | Credential stuffing: an attacker tries leaked passwords from other sites. | Heimdall limits sign-in attempts for each IP. It throttles failures for each account and source: after 5 failures, the wait doubles with each failure, up to 15 minutes. During a wait, Heimdall does not check the password, so guessing makes no progress. The attempt costs one dummy hash and gets the generic failure, so a throttled account looks like any failed sign-in. It does not lock the account (see denial of service). It checks passwords against a breached-password list (D14). A user can sign in with a passkey instead (D79). The password stays, so an account with a passkey is as open to stuffing as before. |
 | Spoofing | An attacker learns which accounts exist from the login error or the response time. | Heimdall returns one generic error for an unknown user and a wrong password. For an unknown user, it still computes an Argon2id hash against a dummy value, so the response time is the same. |
 | Spoofing | Session fixation: an attacker sets a known session ID before sign-in. | Heimdall issues a new session ID at each sign-in and adopts none from the request (D13). It never accepts a session ID from the URL. |
 | Spoofing | An attacker adds a session of the attacker's own account to the victim's session list. The victim then works in the attacker's account. | Only the tenant origin can set a `__Host-` cookie, over TLS (D11). The risk that remains needs script execution on the tenant origin. The account picker (#41) shows the email of each account. |
@@ -504,7 +505,32 @@ Additional decisions for this boundary:
 | Elevation of privilege | Logout CSRF: an attacker's page ends the victim's session. | Logout needs a POST with an anti-forgery token. RP-initiated logout ends a session without a click only with a valid ID token of this session (D31). |
 | Elevation of privilege | A session never ends. | The session has an idle timeout and an absolute lifetime. Neither one extends the other. |
 
-Registration, email verification, and password reset are in scope since 2026-12-15 (D57 to D67, DR-017). They are the most common route to account takeover, so build them before any public deployment. Account recovery without the mailbox is out of scope until the admin portal (#32) or a second factor (#31).
+Registration, email verification, and password reset are in scope since 2026-12-15 (D57 to D67, DR-017). They are the most common route to account takeover, so build them before any public deployment. Account recovery without the mailbox is out of scope until the admin portal (#32). A passkey does not replace recovery, because a reset removes it (D88).
+
+## Passkeys (issue #31)
+
+Boundary: B1. The account pages call the passkey endpoints of the session API. The design is in the [passkey design note](passkey-design.md) (D79 to D90, DR-022 to DR-024).
+
+Every endpoint has the CSRF layers of the login API. The check of a passkey sign-in counts in the login rate limit. The other requests have their own limit (DR-024).
+
+| STRIDE | Threat | Mitigation |
+|---|---|---|
+| **Spoofing** | A phishing site asks for the passkey. | The browser offers a passkey only for its RP ID. Heimdall sets the RP ID and the expected origin from the tenant record (D81). |
+| Spoofing | An attacker sends a captured answer again. | The answer signs one challenge. Heimdall takes the challenge with one statement, so it works once (D84). |
+| Spoofing | An attacker adds the attacker's passkey to the victim's account with a stolen session cookie. | A change needs a sign-in that is at most 10 minutes old, and the user gets an email (D85). A cookie stolen within those 10 minutes can still add one. The user removes it or resets the password (D88). |
+| Spoofing | An attacker uses the challenge of the attacker's browser to add a key to the victim's account. | A registration challenge is bound to the session that asked for it (D84). |
+| Spoofing | An attacker copies an authenticator and signs in with the copy. | Heimdall refuses a signature counter that does not rise from a value above zero, and writes an audit event (D87). A synced passkey sends zero, so this check does not protect it. |
+| Spoofing | On "Confirm it is you", another person confirms with their own passkey. | The passkey must belong to the account that the page names (D90). |
+| **Tampering** | Script on a Heimdall page adds a passkey (XSS). | The pages have a strict `Content-Security-Policy` with no inline script. The user gets an email for each new passkey (D85). |
+| Tampering | A password reset runs while another request adds a passkey. | The save locks the live session row in its transaction. A reset ends that session, so the save fails or the reset deletes the passkey (D88). |
+| **Repudiation** | A user says that they did not add or remove a passkey. | The audit log has `passkey.registered` and `passkey.removed`, and the user gets an email (D85). |
+| **Information disclosure** | A caller tests which email addresses have passkeys. | The sign-in asks for no email address and sends an empty `allowCredentials` list (D83). |
+| Information disclosure | A refusal shows why a passkey sign-in failed. | The caller gets one generic failure. The reason goes to the audit log. A malformed answer or an unknown challenge writes no audit event. |
+| Information disclosure | The database leaks. | A passkey row holds a public key. It cannot sign in. |
+| **Denial of service** | A caller with no session fills the challenge table through the start of a sign-in. | The rate limit for each IP applies, and the purge job deletes expired rows. A caller with many addresses can still add rows for 5 minutes each. |
+| **Elevation of privilege** | A thief of an unlocked device signs in. | The authenticator must check the user (D82). The user removes the passkey or resets the password (D88). |
+| Elevation of privilege | A client accepts a password sign-in where it wants a passkey. | The ID token has `amr` (D89). The client must check it. No request parameter forces a passkey. |
+| Elevation of privilege | A session stays live after the user removes its passkey. | Open: a removal does not end sessions. A password reset ends every session and removes every passkey (D65, D88). |
 
 ## Tenants and client configuration
 
@@ -599,6 +625,9 @@ Platform limits (D16). A tenant or client value must be inside these ranges. The
 | Rate limit, login | 5 attempts each minute for each IP | Each attempt costs one Argon2id hash, so successes count too. A request that the CSRF checks refuse takes no permit. The sign-in throttle for each account is a separate control. |
 | Rate limit, passkey requests | 20 each minute for each IP | The start of a passkey sign-in and each change of passkeys count here. The check of a passkey sign-in counts as a login (DR-024). |
 | Sign-in throttle for each account and source | 5 free failures, then 1 s doubling to 15 minutes | Configuration: `Heimdall:LoginThrottle`. A source with no failure for 24 hours starts again at zero. |
+| WebAuthn challenge lifetime | 5 minutes | Single-use (D84). |
+| Recent sign-in for a passkey change | 10 minutes | The age of `auth_time` (D85). |
+| Passkeys for each user | 10 | The server counts before it saves, not in one statement. Two requests at once can pass the limit (D86). |
 | Rate limit, `/authorize` | 120 requests each minute for each IP | Each request can store an authorization request. |
 | Rate limit, `/userinfo` | 600 requests each minute for each IP | A backend that calls for many users shares one IP, so the limit is high. |
 | Rate limit, `/userinfo` for each user of a client | 120 reads each minute | Only a token that passed every check counts, so a revoked token takes nothing. The server refuses before it releases a claim. |

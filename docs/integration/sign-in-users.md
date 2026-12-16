@@ -221,6 +221,14 @@ Your library must check these items. Do not skip any of them.
 
 The ID token has these claims: `iss`, `sub`, `aud`, `iat`, `exp`, `auth_time`, `amr`, `sid`, and `nonce` (if you sent one). `amr` is `["pwd"]` for a password sign-in and `["pop","mfa"]` for a passkey sign-in (RFC 8176). It has no `email` claim. Get the email address from [`/userinfo`](endpoint-reference.md#get-or-post-oauthv1userinfo).
 
+## Passkeys
+
+A user can sign in to Heimdall with a passkey or with a password. Your app sends the same requests for both. You change no code.
+
+If your app needs a passkey, check that `amr` in the ID token contains `pop`. Refuse the sign-in when it does not. No request parameter makes Heimdall ask for a passkey. So tell the user to sign in again with a passkey, and send `prompt=login`.
+
+A user adds and removes passkeys on the `/account/passkeys` page of your issuer. You can link to that page. A user needs a session on Heimdall to use it.
+
 ## Step 7: Start your own session
 
 The ID token tells you who the user is. It is not a session. Create your app's own session and key it by (`iss`, `sub`).
