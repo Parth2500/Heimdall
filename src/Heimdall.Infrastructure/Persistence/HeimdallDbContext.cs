@@ -56,6 +56,10 @@ public sealed class HeimdallDbContext : DbContext
 
     public DbSet<Consent> Consents => Set<Consent>();
 
+    public DbSet<Passkey> Passkeys => Set<Passkey>();
+
+    public DbSet<WebAuthnChallenge> WebAuthnChallenges => Set<WebAuthnChallenge>();
+
     // EF Core reads this property for each query, so the filter uses the tenant of this context instance.
     private Guid? CurrentTenantId => _scope.TenantId;
 
@@ -81,5 +85,7 @@ public sealed class HeimdallDbContext : DbContext
         modelBuilder.Entity<EmailOutboxRecord>().HasQueryFilter(r => r.TenantId == CurrentTenantId);
         modelBuilder.Entity<EmailChallenge>().HasQueryFilter(c => c.TenantId == CurrentTenantId);
         modelBuilder.Entity<Consent>().HasQueryFilter(c => c.TenantId == CurrentTenantId);
+        modelBuilder.Entity<Passkey>().HasQueryFilter(p => p.TenantId == CurrentTenantId);
+        modelBuilder.Entity<WebAuthnChallenge>().HasQueryFilter(c => c.TenantId == CurrentTenantId);
     }
 }

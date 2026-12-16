@@ -1,0 +1,26 @@
+using Heimdall.Domain.Users;
+
+namespace Heimdall.Application.Passkeys;
+
+/// <summary>The passkeys of the request's tenant.</summary>
+public interface IPasskeyStore
+{
+    void Add(Passkey passkey);
+
+    /// <exception cref="Common.ConcurrentUpdateException">The tenant already has this credential ID.</exception>
+    Task SaveChangesAsync(CancellationToken cancellationToken);
+
+    /// <summary>The oldest first.</summary>
+    Task<IReadOnlyList<Passkey>> ListAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
+
+    Task<Passkey?> FindByCredentialIdAsync(Guid tenantId, byte[] credentialId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Records a sign-in in one statement. False when the counter did not rise from a value above zero (D87), or when the
+    /// passkey is gone.
+    /// </summary>
+    Task<bool> TryRecordUseAsync(Guid tenantId, Guid passkeyId, uint signCount, bool backedUp, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>False when this user has no such passkey.</summary>
+    Task<bool> RemoveAsync(Guid tenantId, Guid userId, Guid passkeyId, CancellationToken cancellationToken);
+}

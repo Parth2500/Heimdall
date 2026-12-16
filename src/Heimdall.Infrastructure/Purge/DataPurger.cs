@@ -6,7 +6,7 @@ namespace Heimdall.Infrastructure.Purge;
 
 /// <summary>The rows that one purge pass deleted, for each table.</summary>
 public sealed record PurgeResult(
-    int Families, int Codes, int Requests, int Sessions, int LoginThrottles, int DpopProofs, int BackchannelLogouts = 0, int ClientAssertions = 0, int EmailOutbox = 0, int EmailChallenges = 0);
+    int Families, int Codes, int Requests, int Sessions, int LoginThrottles, int DpopProofs, int BackchannelLogouts = 0, int ClientAssertions = 0, int EmailOutbox = 0, int EmailChallenges = 0, int WebAuthnChallenges = 0);
 
 /// <summary>
 /// Deletes rows that no flow needs any more (docs/schema-design.md, "Purge job"). It is a platform operation across all
@@ -189,7 +189,21 @@ public sealed class DataPurger
                 cancellationToken),
             cancellationToken).ConfigureAwait(false);
 
-        return new PurgeResult(families, codes, requests, sessions, throttles, proofs, logouts, assertions, emails, challenges);
+        // D84: an expired challenge can never be used.
+        var webAuthn = await RepeatAsync(
+            () => db.Database.ExecuteSqlAsync(
+                $"""
+                DELETE FROM webauthn_challenges
+                WHERE id_hash IN (
+                    SELECT id_hash FROM webauthn_challenges
+                    WHERE  expires_at < {now}
+                    LIMIT  {batch}
+                    FOR UPDATE SKIP LOCKED)
+                """,
+                cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+
+        return new PurgeResult(families, codes, requests, sessions, throttles, proofs, logouts, assertions, emails, challenges, webAuthn);
     }
 
     private async Task<int> RepeatAsync(Func<Task<int>> deleteBatch, CancellationToken cancellationToken)

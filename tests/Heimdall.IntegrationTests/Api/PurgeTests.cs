@@ -215,4 +215,22 @@ public sealed class PurgeTests
         Assert.Empty(new PurgeOptions().Validate());
         Assert.Equal(2, new PurgeOptions { FamilyRetention = TimeSpan.Zero, BatchSize = 0 }.Validate().Count);
     }
+
+    [DockerFact]
+    public async Task An_expired_passkey_challenge_is_deleted()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var fixture = await SetUpAsync(api);
+        var now = api.Time.GetUtcNow();
+        var old = TokenHash.Compute("old-" + Guid.NewGuid());
+        var live = TokenHash.Compute("live-" + Guid.NewGuid());
+        WebAuthnChallenge At(TokenHash id, DateTimeOffset start) =>
+            WebAuthnChallenge.Start(id, fixture.TenantId, WebAuthnPurpose.SignIn, new byte[32], null, start);
+        await SaveAsync(fixture, db => db.WebAuthnChallenges.AddRange(At(old, now.AddHours(-1)), At(live, now)));
+
+        await PurgeAsync(fixture);
+
+        var left = await ReadAsync(fixture, db => db.WebAuthnChallenges.Select(c => c.IdHash).ToListAsync());
+        Assert.Equal([live], left);
+    }
 }
