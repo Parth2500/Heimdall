@@ -977,6 +977,81 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Heimdall.Domain.Users.Passkey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("Aaguid")
+                        .HasColumnType("uuid")
+                        .HasColumnName("aaguid");
+
+                    b.Property<bool>("BackedUp")
+                        .HasColumnType("boolean")
+                        .HasColumnName("backed_up");
+
+                    b.Property<bool>("BackupEligible")
+                        .HasColumnType("boolean")
+                        .HasColumnName("backup_eligible");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<byte[]>("CredentialId")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("credential_id");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("name");
+
+                    b.Property<byte[]>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("public_key");
+
+                    b.Property<long>("SignCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sign_count");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_passkeys");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_passkeys_user_id");
+
+                    b.HasIndex("TenantId", "CredentialId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_passkeys_tenant_id_credential_id");
+
+                    b.HasIndex("TenantId", "UserId")
+                        .HasDatabaseName("ix_passkeys_tenant_id_user_id");
+
+                    b.ToTable("passkeys", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_passkeys_credential_id", "length(credential_id) BETWEEN 1 AND 1023");
+
+                            t.HasCheckConstraint("ck_passkeys_sign_count", "sign_count >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Heimdall.Domain.Users.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1040,6 +1115,56 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_users_password_hash", "password_hash LIKE '$argon2id$%'");
 
                             t.HasCheckConstraint("ck_users_status", "status IN ('active', 'disabled')");
+                        });
+                });
+
+            modelBuilder.Entity("Heimdall.Domain.Users.WebAuthnChallenge", b =>
+                {
+                    b.Property<byte[]>("IdHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("bytea")
+                        .HasColumnName("id_hash");
+
+                    b.Property<byte[]>("Challenge")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("challenge");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("purpose");
+
+                    b.Property<byte[]>("SessionHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("bytea")
+                        .HasColumnName("session_hash");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("IdHash")
+                        .HasName("pk_webauthn_challenges");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_webauthn_challenges_expires_at");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_webauthn_challenges_tenant_id");
+
+                    b.ToTable("webauthn_challenges", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_webauthn_challenges_challenge", "length(challenge) = 32");
+
+                            t.HasCheckConstraint("ck_webauthn_challenges_purpose", "purpose IN ('registration', 'sign_in')");
+
+                            t.HasCheckConstraint("ck_webauthn_challenges_session", "(purpose = 'registration') = (session_hash IS NOT NULL)");
                         });
                 });
 
@@ -1457,6 +1582,23 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_email_challenges_tenants_tenant_id");
                 });
 
+            modelBuilder.Entity("Heimdall.Domain.Users.Passkey", b =>
+                {
+                    b.HasOne("Heimdall.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_passkeys_tenants_tenant_id");
+
+                    b.HasOne("Heimdall.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_passkeys_users_user_id");
+                });
+
             modelBuilder.Entity("Heimdall.Domain.Users.User", b =>
                 {
                     b.HasOne("Heimdall.Domain.Tenants.Tenant", null)
@@ -1465,6 +1607,16 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_users_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Heimdall.Domain.Users.WebAuthnChallenge", b =>
+                {
+                    b.HasOne("Heimdall.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_webauthn_challenges_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Heimdall.Infrastructure.Persistence.BackchannelLogoutRecord", b =>

@@ -78,6 +78,14 @@ One `INSERT ... ON CONFLICT DO NOTHING` statement records a proof. One affected 
 
 One `INSERT ... ON CONFLICT DO NOTHING` statement records an assertion, as for `dpop_proofs`. The hash includes the client's primary key, so one client cannot use up another client's `jti`. Row-level security applies, as for the other tenant-owned tables.
 
+### `passkeys`
+
+One row for each WebAuthn credential (D79): tenant, user, `credential_id` (unique in the tenant), `public_key`, `sign_count`, `aaguid`, `name`, the backup flags, `created_at`, `last_used_at`. A sign-in updates the counter with one statement that also checks it (D87).
+
+### `webauthn_challenges`
+
+One row for each challenge that waits for an answer (D84): `id_hash` (primary key), tenant, `purpose`, `challenge` (32 bytes), `session_hash` (registration only), `expires_at`. One `DELETE ... RETURNING` takes a challenge. The purge job deletes expired rows.
+
 ### `clients`
 | Column | Type | Note |
 |---|---|---|
