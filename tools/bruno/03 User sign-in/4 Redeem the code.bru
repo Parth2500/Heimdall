@@ -16,11 +16,14 @@ body:form-urlencoded {
   code_verifier: {{codeVerifier}}
   redirect_uri: {{spaRedirectUri}}
   client_id: {{spaClientId}}
+  resource: {{issuer}}/oauth/v1/userinfo
 }
 
 docs {
   A public client sends no secret. The verifier proves that this caller started the request. One conditional
   statement redeems the code, so a second redemption fails and revokes the family.
+
+  `demo-spa` has the sample API as its default audience, so this request names `/userinfo` as the resource (D22).
 }
 
 script:post-response {

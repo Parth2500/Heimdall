@@ -193,7 +193,7 @@ Status: **Approved** by the owner on 2026-10-19.
 
 Status: **Approved** by the owner on 2026-10-19.
 
-**Decision.** The demo SPA runs on its own origin (development: `https://demo.localhost:4300`). It is registered as a public client with authorization code, PKCE (S256), refresh tokens, and one registered audience: the sample API (added on 2026-12-16, #43). That audience is the default (D22). The demo names the userinfo endpoint as the `resource` when it calls `/userinfo`.
+**Decision.** The demo SPA runs on its own origin (development: `https://demo.localhost:4300`). It is registered as a public client with authorization code, PKCE (S256), refresh tokens, and one registered audience: the sample API (added on 2026-12-16, #43, [DR-026](decisions/026-demo-spa-audience.md)). That audience is the default (D22). The demo names the userinfo endpoint as the `resource` when it calls `/userinfo`.
 
 It uses the Heimdall client library (`ui/projects/client`, #42). The library wraps `oidc-client-ts`, an OpenID-certified library. It does not use hand-written protocol code. Changed on 2026-12-16 ([DR-025](decisions/025-demo-uses-the-client-library.md)): the demo used `angular-auth-oidc-client` before.
 
