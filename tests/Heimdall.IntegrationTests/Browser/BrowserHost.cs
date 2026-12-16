@@ -15,7 +15,7 @@ namespace Heimdall.IntegrationTests.Browser;
 
 /// <summary>
 /// What a user runs: Heimdall on https://acme.localhost:7200 with the built account pages, the built demo SPA on
-/// https://demo.localhost:4300, and Chromium. The data is the development seed. Build the apps first (README).
+/// https://demo.localhost:4300, and one browser engine (HEIMDALL_BROWSER, Chromium by default). The data is the development seed. Build the apps first (README).
 /// </summary>
 public sealed class BrowserHost : IAsyncLifetime, IAsyncDisposable
 {
@@ -68,15 +68,17 @@ public sealed class BrowserHost : IAsyncLifetime, IAsyncDisposable
         _demo.MapFallbackToFile("index.html", new StaticFileOptions { FileProvider = files });
         await _demo.StartAsync();
 
-        // Does nothing when this Chromium is already there. A CI runner also gets the system libraries.
-        string[] install = DockerAvailability.IsCi ? ["install", "--with-deps", "chromium"] : ["install", "chromium"];
+        var engine = Environment.GetEnvironmentVariable("HEIMDALL_BROWSER") is { Length: > 0 } named ? named : "chromium";
+
+        // Does nothing when this browser is already there. A CI runner also gets the system libraries.
+        string[] install = DockerAvailability.IsCi ? ["install", "--with-deps", engine] : ["install", engine];
         if (Microsoft.Playwright.Program.Main(install) != 0)
         {
-            throw new InvalidOperationException("Playwright could not install Chromium.");
+            throw new InvalidOperationException($"Playwright could not install {engine}.");
         }
 
         _playwright = await Playwright.CreateAsync();
-        _browser = await _playwright.Chromium.LaunchAsync();
+        _browser = await _playwright[engine].LaunchAsync();
     }
 
     /// <summary>A new browser profile: no cookies and no storage.</summary>
