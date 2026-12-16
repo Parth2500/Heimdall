@@ -35,7 +35,8 @@ public sealed class ScopeRequirement : AuthorizationHandler<ScopeRequirement>, I
             {
                 if (http.Response.StatusCode == StatusCodes.Status403Forbidden)
                 {
-                    http.Response.Headers.WWWAuthenticate = "Bearer error=\"insufficient_scope\"";
+                    var scheme = http.Request.Headers.Authorization.ToString().StartsWith(DpopCheck.Scheme, StringComparison.OrdinalIgnoreCase) ? "DPoP" : "Bearer";
+                    http.Response.Headers.WWWAuthenticate = scheme + " error=\"insufficient_scope\"";
                 }
 
                 return Task.CompletedTask;

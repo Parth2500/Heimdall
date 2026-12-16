@@ -175,6 +175,10 @@ builder.Services.AddAuthorizationBuilder()
 app.MapGet("/orders", () => Results.Ok()).RequireAuthorization("orders.read");
 ```
 
-It does checks 1 to 9. It refuses every DPoP-bound token, because it does not check DPoP proofs. An API that must accept bound tokens needs its own check 9.
+It does checks 1 to 9. A DPoP-bound token needs the `DPoP` scheme and a proof. A token with no key is a bearer token.
+
+The package keeps used proofs in the memory of one server. On more than one server, a captured proof can work once on each server, for up to 60 seconds.
+
+The package compares `htu` with the scheme and host of the request. Behind a proxy, set up forwarded headers for your proxy only. Without them, the package refuses every proof.
 
 You can pass more `JwtBearerOptions` settings in a third argument. That argument cannot change the token checks. A token without the scope gets `403` with `insufficient_scope`.

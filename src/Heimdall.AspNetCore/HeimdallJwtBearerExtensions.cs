@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -13,8 +14,8 @@ public static class HeimdallJwtBearerExtensions
     private static readonly TimeSpan KeyRefresh = TimeSpan.FromMinutes(10);
 
     /// <summary>
-    /// Adds the <c>Bearer</c> scheme for one Heimdall tenant. It refuses a DPoP-bound token, because a bearer request
-    /// carries no proof of the key.
+    /// Adds JWT bearer authentication for one Heimdall tenant. A DPoP-bound token needs the <c>DPoP</c> scheme and a
+    /// proof of its key (RFC 9449). A token with no key is a bearer token.
     /// </summary>
     /// <param name="builder">The authentication builder.</param>
     /// <param name="issuer">The issuer of the tenant, exactly as discovery gives it.</param>
@@ -37,12 +38,20 @@ public static class HeimdallJwtBearerExtensions
             configure?.Invoke(options);
         });
 
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddSingleton(services => new DpopCheck(services.GetService<TimeProvider>() ?? TimeProvider.System));
+
         // Runs after the caller's settings.
-        builder.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options => Enforce(options, issuer, audience));
+        builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+            .PostConfigure<IHttpContextAccessor, DpopCheck>((options, http, dpop) =>
+            {
+                Enforce(options, issuer, audience, http, dpop);
+                ReadDpopScheme(options);
+            });
         return builder;
     }
 
-    private static void Enforce(JwtBearerOptions options, string issuer, string audience)
+    private static void Enforce(JwtBearerOptions options, string issuer, string audience, IHttpContextAccessor http, DpopCheck dpop)
     {
         var checks = options.TokenValidationParameters;
         checks.ValidateIssuer = true;
@@ -64,7 +73,7 @@ public static class HeimdallJwtBearerExtensions
         options.UseSecurityTokenValidators = false;
 #pragma warning restore CS0618
         options.TokenHandlers.Clear();
-        options.TokenHandlers.Add(new UnboundTokenHandler { MapInboundClaims = false });
+        options.TokenHandlers.Add(new KeyBindingTokenHandler(http, dpop) { MapInboundClaims = false });
 
         // The handler would keep a removed key for an hour as "last known good". A removed key can be a stolen key.
         if (options.ConfigurationManager is BaseConfigurationManager manager)
@@ -73,18 +82,51 @@ public static class HeimdallJwtBearerExtensions
         }
     }
 
+    /// <summary>The handler reads the <c>Bearer</c> scheme only. This adds the <c>DPoP</c> scheme and its challenge.</summary>
+    private static void ReadDpopScheme(JwtBearerOptions options)
+    {
+        var events = options.Events ??= new JwtBearerEvents();
+        var received = events.OnMessageReceived;
+        events.OnMessageReceived = async context =>
+        {
+            await received(context).ConfigureAwait(false);
+            var authorization = context.Request.Headers.Authorization.ToString();
+            if (context.Result is null && string.IsNullOrEmpty(context.Token)
+                && authorization.StartsWith(DpopCheck.Scheme, StringComparison.OrdinalIgnoreCase))
+            {
+                context.Token = authorization[DpopCheck.Scheme.Length..].Trim();
+            }
+        };
+
+        var challenge = events.OnChallenge;
+        events.OnChallenge = context =>
+        {
+            context.Response.Headers.Append("WWW-Authenticate", "DPoP algs=\"ES256 RS256\"");
+            return challenge(context);
+        };
+    }
+
     /// <summary>
-    /// Refuses a token with <c>cnf</c> (RFC 9449, section 7). The check is here and not in an event, so a caller's events
+    /// Checks the key of a token (RFC 9449, section 7). The check is here and not in an event, so a caller's events
     /// cannot replace it.
     /// </summary>
-    private sealed class UnboundTokenHandler : JsonWebTokenHandler
+    private sealed class KeyBindingTokenHandler(IHttpContextAccessor http, DpopCheck dpop) : JsonWebTokenHandler
     {
         public override async Task<TokenValidationResult> ValidateTokenAsync(string token, TokenValidationParameters validationParameters)
         {
             var result = await base.ValidateTokenAsync(token, validationParameters).ConfigureAwait(false);
-            return result.IsValid && result.ClaimsIdentity.HasClaim(claim => claim.Type == "cnf")
-                ? new TokenValidationResult { IsValid = false, Exception = new SecurityTokenValidationException("The token is bound to a key. A bearer request cannot use it.") }
-                : result;
+            if (!result.IsValid)
+            {
+                return result;
+            }
+
+            var confirmation = result.ClaimsIdentity.FindFirst("cnf")?.Value;
+            var refusal = http.HttpContext is { } context
+                ? dpop.Refusal(context.Request, token, confirmation)
+                : "There is no request to check.";
+            return refusal is null
+                ? result
+                : new TokenValidationResult { IsValid = false, Exception = new SecurityTokenValidationException(refusal) };
         }
     }
 }
