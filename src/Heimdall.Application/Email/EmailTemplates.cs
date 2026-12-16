@@ -9,6 +9,7 @@ public enum EmailTemplate
     ResetNoAccount = 4,
     PasswordChanged = 5,
     PasskeyAdded = 6,
+    PasskeyRemoved = 7,
 }
 
 /// <summary>The values that fill a template. <see cref="Code"/> is set only for the two code templates.</summary>
@@ -53,6 +54,11 @@ public static class EmailTemplates
                     to,
                     "A passkey was added to your account",
                     $"Someone added a passkey to your account at {tenant}. A passkey signs in without your password.\nIf this was not you, reset your password now. The reset removes every passkey.");
+            case EmailTemplate.PasskeyRemoved:
+                return new EmailMessage(
+                    to,
+                    "A passkey was removed from your account",
+                    $"Someone removed a passkey from your account at {tenant}.\nIf this was not you, reset your password now.");
             default:
                 throw new ArgumentOutOfRangeException(nameof(template), template, "Unknown email template.");
         }

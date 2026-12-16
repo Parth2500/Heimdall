@@ -38,8 +38,10 @@ internal sealed class PasskeyFakes : IPasskeyStore, IWebAuthnChallengeStore, IWe
     public Task<bool> TryRecordUseAsync(Guid tenantId, Guid id, uint signCount, bool backedUp, DateTimeOffset now, CancellationToken cancellationToken) =>
         Task.FromResult(!CounterFell);
 
+    public bool AlreadyRemoved { get; set; }
+
     public Task<bool> RemoveAsync(Guid tenantId, Guid userId, Guid id, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+        Task.FromResult(!AlreadyRemoved && Passkeys.RemoveAll(p => p.UserId == userId && p.Id == id) == 1);
 
     public Task AddAsync(WebAuthnChallenge challenge, CancellationToken cancellationToken)
     {

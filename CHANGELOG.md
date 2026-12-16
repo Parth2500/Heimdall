@@ -9,6 +9,7 @@ This file lists the changes that matter to a client developer or an operator. Th
 #### 2026-12-16
 
 - Added: passkey registration in the session API (#31): `POST /session/v1/passkeys/options` and `POST /session/v1/passkeys`. The sign-in must be at most 10 minutes old. The user gets an email. The account pages do not use it yet.
+- Added: `GET /session/v1/passkeys` and `POST /session/v1/passkeys/remove` (#31). A removal needs a sign-in at most 10 minutes old, and the user gets an email.
 - Added: passkey sign-in in the session API (#31): `POST /session/v1/passkey-login/options` and `POST /session/v1/passkey-login`.
 - Added: ID tokens have `amr`: `["pwd"]` for a password sign-in, `["pop","mfa"]` for a passkey sign-in (RFC 8176). Discovery lists `amr` in `claims_supported`.
 - Changed: a password reset removes every passkey of the user (D88). The reset email says so.

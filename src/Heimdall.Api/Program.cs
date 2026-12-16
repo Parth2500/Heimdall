@@ -178,6 +178,7 @@ builder.Services.AddScoped<IEmailOutbox, EfEmailOutbox>();
 builder.Services.AddScoped<RegistrationService>();
 builder.Services.AddScoped<Heimdall.Application.Passkeys.PasskeyRegistration>();
 builder.Services.AddScoped<Heimdall.Application.Passkeys.PasskeySignIn>();
+builder.Services.AddScoped<Heimdall.Application.Passkeys.PasskeyManagement>();
 
 // D67: the breached-password check. Development turns it off in appsettings, so a laptop needs no network.
 builder.Services.AddOptions<BreachCheckOptions>()

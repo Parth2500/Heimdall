@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Heimdall.Application.Email;
 using Heimdall.Domain.Audit;
 using Heimdall.Domain.Sessions;
 using Heimdall.Infrastructure.Persistence;
@@ -189,6 +190,55 @@ public sealed class PasskeySignInTests
         Assert.Equal(HttpStatusCode.Unauthorized, await SignInAsync(browser, setup.Key, counter: 5));
         Assert.Equal(HttpStatusCode.Unauthorized, await SignInAsync(browser, setup.Key, counter: 0));
         Assert.Equal(HttpStatusCode.NoContent, await SignInAsync(browser, setup.Key, counter: 6));
+    }
+
+    private static async Task<JsonElement> PasskeysAsync(BrowserSession browser)
+    {
+        using var response = await browser.SendAsync(HttpMethod.Get, "session/v1/passkeys");
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return body.GetProperty("accounts");
+    }
+
+    [DockerFact]
+    public async Task A_removed_passkey_leaves_the_list_and_cannot_sign_in()
+    {
+        await using var setup = await SetUpAsync();
+        using var browser = setup.NewBrowser();
+        using var other = setup.NewBrowser();
+        Assert.Empty((await PasskeysAsync(other)).EnumerateArray());
+        using var login = await browser.LoginAsync(Email, Password);
+        var listed = (await PasskeysAsync(browser))[0];
+        var sid = listed.GetProperty("sid").GetString()!;
+        var id = listed.GetProperty("passkeys")[0].GetProperty("id").GetGuid();
+
+        using var unknown = await browser.SendAsync(HttpMethod.Post, "session/v1/passkeys/remove", JsonContent.Create(new { sid, id = Guid.NewGuid() }));
+        using var removed = await browser.SendAsync(HttpMethod.Post, "session/v1/passkeys/remove", JsonContent.Create(new { sid, id }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.Empty((await PasskeysAsync(browser))[0].GetProperty("passkeys").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Unauthorized, await SignInAsync(other, setup.Key));
+        var emails = await ReadAsync(setup, db => db.EmailOutbox.Select(e => e.Template).ToListAsync());
+        Assert.Equal(1, emails.Count(t => (int)t == (int)EmailTemplate.PasskeyRemoved));
+    }
+
+    [DockerFact]
+    public async Task An_old_sign_in_cannot_remove_a_passkey()
+    {
+        await using var setup = await SetUpAsync();
+        using var browser = setup.NewBrowser();
+        using var login = await browser.LoginAsync(Email, Password);
+        var listed = (await PasskeysAsync(browser))[0];
+        setup.Api.Time.Advance(TimeSpan.FromMinutes(11));
+
+        using var response = await browser.SendAsync(HttpMethod.Post, "session/v1/passkeys/remove", JsonContent.Create(new
+        {
+            sid = listed.GetProperty("sid").GetString(),
+            id = listed.GetProperty("passkeys")[0].GetProperty("id").GetGuid(),
+        }));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Single((await PasskeysAsync(browser))[0].GetProperty("passkeys").EnumerateArray());
     }
 
     [DockerFact]

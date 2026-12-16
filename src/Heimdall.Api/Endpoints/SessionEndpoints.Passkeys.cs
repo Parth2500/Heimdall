@@ -12,6 +12,17 @@ internal static partial class SessionEndpoints
 {
     private static void MapPasskeys(RouteGroupBuilder group)
     {
+        group.MapGet("/passkeys", ListPasskeysAsync)
+            .WithSummary("Returns the passkeys of each signed-in account of this browser.")
+            .Produces<PasskeyListBody>();
+        group.MapPost("/passkeys/remove", RemovePasskeyAsync)
+            .WithSummary("Removes one passkey. The sign-in must be recent (D85).")
+            .Accepts<RemovePasskeyBody>("application/json")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ErrorBody>(StatusCodes.Status400BadRequest)
+            .Produces<ErrorBody>(StatusCodes.Status403Forbidden)
+            .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType)
+            .Produces(StatusCodes.Status429TooManyRequests);
         group.MapPost("/passkeys/options", PasskeyOptionsAsync)
             .WithSummary("Starts a passkey registration for a signed-in account of this browser. The sign-in must be recent (D85).")
             .Accepts<PasskeyOptionsBody>("application/json")
@@ -47,6 +58,45 @@ internal static partial class SessionEndpoints
             .Produces<ErrorBody>(StatusCodes.Status409Conflict)
             .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType)
             .Produces(StatusCodes.Status429TooManyRequests);
+    }
+
+    private static async Task<IResult> ListPasskeysAsync(HttpContext context, PasskeyManagement passkeys)
+    {
+        OAuthResponses.NoStore(context.Response);
+        var accounts = await passkeys.ListAsync(
+            TenantResolutionMiddleware.GetRequestContext(context),
+            context.Request.Cookies[SessionCookie],
+            context.RequestAborted).ConfigureAwait(false);
+
+        // The public key and the credential ID stay on the server: the page needs neither.
+        return Results.Json(
+            new PasskeyListBody([.. accounts.Select(a => new AccountPasskeysBody(
+                a.Sid,
+                a.Email,
+                [.. a.Passkeys.Select(p => new PasskeyBody(p.Id, p.Name, p.CreatedAt.ToUnixTimeSeconds(), p.LastUsedAt?.ToUnixTimeSeconds(), p.BackedUp))]))]),
+            Json);
+    }
+
+    private static async Task<IResult> RemovePasskeyAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        PasskeyManagement passkeys,
+        ClientRateLimiter limiter,
+        ILoggerFactory loggers)
+    {
+        var (refused, body) = await ReadPasskeyRequestAsync<RemovePasskeyBody>(context, antiforgery, limiter, loggers).ConfigureAwait(false);
+        if (refused is not null)
+        {
+            return refused;
+        }
+
+        var failure = await passkeys.RemoveAsync(
+            TenantResolutionMiddleware.GetRequestContext(context),
+            context.Request.Cookies[SessionCookie],
+            body?.Sid,
+            body?.Id ?? Guid.Empty,
+            context.RequestAborted).ConfigureAwait(false);
+        return failure == PasskeyFailure.None ? Results.NoContent() : PasskeyError(failure);
     }
 
     private static async Task<IResult> PasskeyLoginOptionsAsync(
@@ -191,6 +241,24 @@ internal static partial class SessionEndpoints
         PasskeyFailure.LimitReached => Error(StatusCodes.Status409Conflict, "passkey_limit"),
         _ => Error(StatusCodes.Status400BadRequest, "invalid_request"),
     };
+
+    private sealed record PasskeyBody(
+        [property: JsonPropertyName("id")] Guid Id,
+        [property: JsonPropertyName("name")] string Name,
+        [property: JsonPropertyName("created_at")] long CreatedAt,
+        [property: JsonPropertyName("last_used_at")] long? LastUsedAt,
+        [property: JsonPropertyName("backed_up")] bool BackedUp);
+
+    private sealed record AccountPasskeysBody(
+        [property: JsonPropertyName("sid")] string Sid,
+        [property: JsonPropertyName("email")] string Email,
+        [property: JsonPropertyName("passkeys")] IReadOnlyList<PasskeyBody> Passkeys);
+
+    private sealed record PasskeyListBody([property: JsonPropertyName("accounts")] IReadOnlyList<AccountPasskeysBody> Accounts);
+
+    private sealed record RemovePasskeyBody(
+        [property: JsonPropertyName("sid")] string? Sid,
+        [property: JsonPropertyName("id")] Guid? Id);
 
     private sealed record PasskeyLoginOptionsBody;
 

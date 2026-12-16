@@ -78,9 +78,29 @@ internal sealed class EfPasskeyStore : IPasskeyStore
         return updated == 1;
     }
 
-    public async Task<bool> RemoveAsync(Guid tenantId, Guid userId, Guid passkeyId, CancellationToken cancellationToken) =>
-        await _db.Passkeys
-            .Where(p => p.TenantId == tenantId && p.UserId == userId && p.Id == passkeyId)
-            .ExecuteDeleteAsync(cancellationToken)
-            .ConfigureAwait(false) == 1;
+    public async Task<bool> RemoveAsync(Guid tenantId, Guid userId, Guid passkeyId, CancellationToken cancellationToken)
+    {
+        var passkey = await _db.Passkeys
+            .SingleOrDefaultAsync(p => p.TenantId == tenantId && p.UserId == userId && p.Id == passkeyId, cancellationToken)
+            .ConfigureAwait(false);
+        if (passkey is null)
+        {
+            _db.ChangeTracker.Clear();
+            return false;
+        }
+
+        // One save deletes the passkey and writes what the caller added, such as the notice email.
+        _db.Passkeys.Remove(passkey);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _db.ChangeTracker.Clear();
+            return false;
+        }
+
+        return true;
+    }
 }
