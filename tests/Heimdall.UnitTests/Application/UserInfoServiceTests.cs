@@ -102,17 +102,17 @@ public class UserInfoServiceTests
     public async Task Refused_subject_releases_nothing_and_records_no_read()
     {
         _validator.Result = Token();
-        Guid? asked = null;
-        var request = new UserInfoRequest("the.access.token", TokenScheme.Bearer, "GET", AdmitSubject: id =>
+        (string, Guid)? asked = null;
+        var request = new UserInfoRequest("the.access.token", TokenScheme.Bearer, "GET", AdmitSubject: (client, id) =>
         {
-            asked = id;
+            asked = (client, id);
             return false;
         });
 
         var result = await _service.GetAsync(Context, request, CancellationToken.None);
 
-        Assert.Equal(UserInfoService.RateLimitedCode, result.Error!.Code);
-        Assert.Equal(_user.Id, asked);
+        Assert.Equal(OAuthError.RateLimitedCode, result.Error!.Code);
+        Assert.Equal(("spa", _user.Id), asked);
         Assert.Empty(_audit.Events);
     }
 
@@ -122,7 +122,7 @@ public class UserInfoServiceTests
         // A revoked token stays signed until it expires. It must not use up the budget of its user.
         _validator.Result = Token(familyId: Guid.CreateVersion7());
         var asked = false;
-        var request = new UserInfoRequest("the.access.token", TokenScheme.Bearer, "GET", AdmitSubject: _ => asked = true);
+        var request = new UserInfoRequest("the.access.token", TokenScheme.Bearer, "GET", AdmitSubject: (_, _) => asked = true);
 
         var result = await _service.GetAsync(Context, request, CancellationToken.None);
 

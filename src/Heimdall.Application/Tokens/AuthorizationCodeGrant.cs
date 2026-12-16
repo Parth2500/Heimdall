@@ -23,6 +23,10 @@ namespace Heimdall.Application.Tokens;
 /// <param name="Resource">The <c>resource</c> parameter (RFC 8707), or null.</param>
 /// <param name="DpopProof">The DPoP header, or null.</param>
 /// <param name="ClientAssertion">The <c>client_assertion</c> of a <c>private_key_jwt</c> client (D45), or null.</param>
+/// <param name="AdmitUser">
+/// The caller's limit for each user of a public client (#153). The grant asks it before it issues. A refusal rolls back,
+/// so the code or refresh token stays usable. Null: no limit.
+/// </param>
 public sealed record AuthorizationCodeRequest(
     string? ClientId,
     string? ClientSecret,
@@ -31,7 +35,8 @@ public sealed record AuthorizationCodeRequest(
     string? RedirectUri,
     string? Resource,
     string? DpopProof = null,
-    string? ClientAssertion = null);
+    string? ClientAssertion = null,
+    Func<Guid, bool>? AdmitUser = null);
 
 /// <summary>
 /// The <c>authorization_code</c> grant at /token. The code is redeemed by one atomic conditional UPDATE that also checks
@@ -159,6 +164,7 @@ public sealed class AuthorizationCodeGrant
         var familyId = Guid.CreateVersion7();
 
         AuthorizationCode? code;
+        var refused = false;
         TokenResponse? response = null;
         TokenFamily? family = null;
         var transaction = await _tokens.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -168,7 +174,8 @@ public sealed class AuthorizationCodeGrant
                 new CodeRedemption(context.Tenant.Id, codeHash, client.Id, redirectUri, challenge, familyId, now, dpop.Value),
                 cancellationToken).ConfigureAwait(false);
 
-            if (code is not null)
+            refused = code is not null && client.Type == ClientType.Public && request.AdmitUser?.Invoke(code.UserId) == false;
+            if (code is not null && !refused)
             {
                 (response, family) = await CompleteRedemptionAsync(context, client, code, familyId, audience, dpop.Value, now, cancellationToken)
                     .ConfigureAwait(false);
@@ -182,6 +189,12 @@ public sealed class AuthorizationCodeGrant
             // them. The failed redemption changed nothing, so there is nothing to roll back.
             return await ExplainFailureAsync(context, client, codeHash, redirectUri, challenge, dpop.Value, now, cancellationToken)
                 .ConfigureAwait(false);
+        }
+
+        if (refused)
+        {
+            // Not committed: the code is unused, and the client can send it again later.
+            return Result.Failure<TokenResponse>(OAuthError.RateLimited("user issuance limit"));
         }
 
         await WriteAuditAsync(

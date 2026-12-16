@@ -65,7 +65,10 @@ internal static partial class TokenEndpoint
 
         var form = parsed.Form!;
         var requestContext = TenantResolutionMiddleware.GetRequestContext(context);
-        if (limiter.IsClientBlocked(requestContext.Tenant.Id, parsed.ClientId))
+        // The budget for a client is for authenticated clients only. A public client's budget is for each of its users,
+        // and the grant asks for it when it knows the user (#153).
+        bool AdmitUser(Guid userId) => limiter.TryAcquireUserIssuance(requestContext.Tenant.Id, parsed.ClientId!, userId);
+        if (parsed.HasCredential && limiter.IsClientBlocked(requestContext.Tenant.Id, parsed.ClientId))
         {
             metrics.TokenRequest(form["grant_type"].ToString(), "rate_limited");
             await RateLimits.WriteRejectedAsync(context, limiter.IssuanceWindow).ConfigureAwait(false);
@@ -99,7 +102,8 @@ internal static partial class TokenEndpoint
                         OAuthFormReader.NullIfEmpty(form["redirect_uri"]),
                         OAuthFormReader.NullIfEmpty(form["resource"]),
                         dpopProof,
-                        parsed.ClientAssertion),
+                        parsed.ClientAssertion,
+                        AdmitUser),
                     context.RequestAborted).ConfigureAwait(false);
                 break;
 
@@ -113,7 +117,8 @@ internal static partial class TokenEndpoint
                         OAuthFormReader.NullIfEmpty(form["scope"]),
                         OAuthFormReader.NullIfEmpty(form["resource"]),
                         dpopProof,
-                        parsed.ClientAssertion),
+                        parsed.ClientAssertion,
+                        AdmitUser),
                     context.RequestAborted).ConfigureAwait(false);
                 break;
 
@@ -126,20 +131,27 @@ internal static partial class TokenEndpoint
                 return;
         }
 
-        metrics.TokenRequest(form["grant_type"].ToString(), result.IsSuccess ? "success" : result.Error.Code);
-        if (result.IsSuccess)
+        metrics.TokenRequest(
+            form["grant_type"].ToString(),
+            result.IsSuccess ? "success" : result.Error.Code == OAuthError.RateLimitedCode ? "rate_limited" : result.Error.Code);
+        if (!result.IsSuccess)
+        {
+            // A refusal for the user's budget counts too, so a loop of refused requests ends at the address.
+            limiter.RecordFailure(context);
+        }
+        else if (parsed.HasCredential)
         {
             // The grant authenticated the client, so ClientId is its real ID.
             limiter.RecordIssued(requestContext.Tenant.Id, parsed.ClientId!);
-        }
-        else
-        {
-            limiter.RecordFailure(context);
         }
 
         if (result.IsSuccess)
         {
             await OAuthResponses.WriteTokenAsync(context, result.Value).ConfigureAwait(false);
+        }
+        else if (result.Error.Code == OAuthError.RateLimitedCode)
+        {
+            await RateLimits.WriteRejectedAsync(context, limiter.UserIssuanceWindow).ConfigureAwait(false);
         }
         else
         {
