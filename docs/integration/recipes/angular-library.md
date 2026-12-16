@@ -49,5 +49,5 @@ When `handleRedirect` returns `'popup'`, the page is the popup window. Show noth
 ## Rules that you cannot change
 
 - Tokens are in memory only. A reload loses them, so call `loginRedirect` again.
-- The tokens are bound to a DPoP key. Your API must check the proof. `Heimdall.AspNetCore` refuses bound tokens today.
+- The tokens are bound to a DPoP key. Your API must check the proof. `AddHeimdallJwtBearer` of `Heimdall.AspNetCore` does this.
 - There is no hidden iframe.

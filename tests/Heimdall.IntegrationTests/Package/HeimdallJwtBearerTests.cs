@@ -151,6 +151,106 @@ public sealed class HeimdallJwtBearerTests : IDisposable
         Assert.Equal("Bearer error=\"insufficient_scope\"", response.Headers.WwwAuthenticate.ToString());
     }
 
+    private static async Task<HttpResponseMessage> SendBoundAsync(
+        WebApplication api, string token, string? proof, string scheme = "DPoP", string path = "/read")
+    {
+        using var client = api.GetTestClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue(scheme, token);
+        if (proof is not null)
+        {
+            request.Headers.Add("DPoP", proof);
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    private string BoundToken(ClientKey key) => Token(confirmation: new Dictionary<string, object> { ["jkt"] = key.Thumbprint });
+
+    [Fact]
+    public async Task A_bound_token_with_a_proof_of_its_key_is_accepted_once_for_each_proof()
+    {
+        await using var api = await StartApiWithLocalKeyAsync();
+        using var key = new ClientKey();
+        var token = BoundToken(key);
+        var proof = key.Proof("http://localhost/read", DateTimeOffset.UtcNow, htm: "GET", accessToken: token);
+
+        using var first = await SendBoundAsync(api, token, proof);
+        using var replay = await SendBoundAsync(api, token, proof);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        Assert.Contains("DPoP algs=", replay.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("no proof")]
+    [InlineData("bearer scheme")]
+    [InlineData("other key")]
+    [InlineData("other method")]
+    [InlineData("other url")]
+    [InlineData("other token")]
+    [InlineData("old")]
+    [InlineData("not a JWT")]
+    public async Task A_bound_token_is_refused_without_a_good_proof(string fault)
+    {
+        await using var api = await StartApiWithLocalKeyAsync();
+        using var key = new ClientKey();
+        using var thief = new ClientKey();
+        var token = BoundToken(key);
+        var now = DateTimeOffset.UtcNow;
+        string? proof = fault switch
+        {
+            "no proof" => null,
+            "other key" => thief.Proof("http://localhost/read", now, htm: "GET", accessToken: token),
+            "other method" => key.Proof("http://localhost/read", now, htm: "POST", accessToken: token),
+            "other url" => key.Proof("http://localhost/write", now, htm: "GET", accessToken: token),
+            "other token" => key.Proof("http://localhost/read", now, htm: "GET", accessToken: Token()),
+            "old" => key.Proof("http://localhost/read", now.AddMinutes(-2), htm: "GET", accessToken: token),
+            "not a JWT" => "a.b.c",
+            _ => key.Proof("http://localhost/read", now, htm: "GET", accessToken: token),
+        };
+
+        using var response = await SendBoundAsync(api, token, proof, fault == "bearer scheme" ? "Bearer" : "DPoP");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_token_with_no_key_is_refused_with_the_DPoP_scheme()
+    {
+        await using var api = await StartApiWithLocalKeyAsync();
+
+        using var response = await SendBoundAsync(api, Token(), proof: null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    /// <summary>The package and the server must compute the same thumbprint.</summary>
+    [DockerFact]
+    public async Task A_bound_token_of_a_running_Heimdall_is_accepted_with_its_proof()
+    {
+        await using var heimdall = new HeimdallApiFactory(_postgres);
+        var tenant = await heimdall.AddTenantAsync();
+        using var http = heimdall.ClientFor(tenant.Host);
+        using var key = new ClientKey();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "oauth/v1/token")
+        {
+            Content = new FormUrlEncodedContent([new("grant_type", "client_credentials"), new("scope", "invoices.read")]),
+        };
+        request.Headers.Authorization = HeimdallApiFactory.Basic(tenant.ClientId, tenant.ClientSecret);
+        request.Headers.Add("DPoP", key.Proof(tenant.Issuer + "/oauth/v1/token", DateTimeOffset.UtcNow));
+        using var issued = await http.SendAsync(request);
+        using var json = JsonDocument.Parse(await issued.Content.ReadAsStringAsync());
+        Assert.Equal("DPoP", json.RootElement.GetProperty("token_type").GetString());
+        var token = json.RootElement.GetProperty("access_token").GetString()!;
+        await using var api = await StartApiAsync(tenant.Issuer, options => options.Backchannel = new HttpClient(heimdall.Server.CreateHandler()));
+
+        using var response = await SendBoundAsync(api, token, key.Proof("http://localhost/read", DateTimeOffset.UtcNow, htm: "GET", accessToken: token));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Fact]
     public void A_scope_policy_without_a_scope_is_an_error() => Assert.Throws<ArgumentException>(() => new ScopeRequirement());
 
