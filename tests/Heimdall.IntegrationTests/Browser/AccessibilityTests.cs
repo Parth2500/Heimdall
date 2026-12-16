@@ -151,8 +151,11 @@ public sealed class AccessibilityTests(BrowserHost host) : BrowserTest(host)
 
         Assert.True(stops.Count < 20, "The focus never came back to the password field.");
         Assert.DoesNotContain(stops, stop => stop.EndsWith("[no focus ring]", StringComparison.Ordinal));
-        // The empty stop is the browser's own, between the last control and the first.
-        Assert.Equal(["Show password", "Sign in", "Forgot password?", "Change email"], stops.Where(stop => stop.Length > 0));
+        // The order after the password field, then the control before it. Browsers differ in how they wrap around.
+        Assert.Equal(["Show password", "Sign in", "Forgot password?"], stops.Where(stop => stop.Length > 0).Take(3));
+        await password.FocusAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Expect(Button(page, "Change email")).ToBeFocusedAsync();
 
         await password.FocusAsync();
         await page.Keyboard.TypeAsync(Host.Password);
