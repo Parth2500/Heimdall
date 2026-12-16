@@ -583,7 +583,7 @@ Platform limits (D16). A tenant or client value must be inside these ranges. The
 | Sign-in throttle for each account and source | 5 free failures, then 1 s doubling to 15 minutes | Configuration: `Heimdall:LoginThrottle`. A source with no failure for 24 hours starts again at zero. |
 | Rate limit, `/authorize` | 120 requests each minute for each IP | Each request can store an authorization request. |
 | Rate limit, `/userinfo` | 600 requests each minute for each IP | A backend that calls for many users shares one IP, so the limit is high. |
-| Rate limit, `/userinfo` for each user | 120 reads each minute | Only a token that passed its checks counts. The server refuses before it reads the user. |
+| Rate limit, `/userinfo` for each user | 120 reads each minute | Only a token that passed every check counts, so a revoked token takes nothing. The server refuses before it releases a claim. |
 | Rate limit, `/introspect` | 600 each minute for each authenticated client | Only successful calls count. A caller with a wrong secret cannot use up the budget of another client. |
 | Rate limit, `/revoke` for a public client | 60 each minute for each IP | Every request counts, also a successful one. |
 | Rate limit, `/revoke` for a confidential client | 300 each minute for each authenticated client | Only successful calls count. |

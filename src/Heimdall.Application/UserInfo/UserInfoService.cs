@@ -41,7 +41,7 @@ public enum TokenScheme
 /// <param name="Method">The HTTP method. A DPoP proof must name it in <c>htm</c>.</param>
 /// <param name="DpopProof">The one <c>DPoP</c> header, or null.</param>
 /// <param name="AdmitSubject">
-/// The caller's limit for each user. It gets the subject of a verified token, before any user data is read. Null: no limit.
+/// The caller's limit for each user. It gets the subject after every token check passed, before any claim is released. Null: no limit.
 /// </param>
 public sealed record UserInfoRequest(
     string AccessToken,
@@ -136,11 +136,6 @@ public sealed class UserInfoService
             return Invalid("fid missing");
         }
 
-        if (request.AdmitSubject?.Invoke(userId) == false)
-        {
-            return Result.Failure<UserInfoClaims>(new OAuthError(RateLimitedCode, "subject rate limit"));
-        }
-
         // D44: one read joins the family and its user. A sign-out, a code or refresh token reuse, and /revoke all revoke
         // the family, so the token stops here at once. A purged family is long past any access token.
         var found = await _tokens.FindFamilyWithUserAsync(context.Tenant.Id, familyId, cancellationToken).ConfigureAwait(false);
@@ -163,6 +158,12 @@ public sealed class UserInfoService
         if (!token.Scopes.Contains("openid", StringComparer.Ordinal))
         {
             return Result.Failure<UserInfoClaims>(new OAuthError(InsufficientScopeCode, "openid scope missing"));
+        }
+
+        // The permit comes after every token check, so a revoked token or a disabled user's token takes none (#136).
+        if (request.AdmitSubject?.Invoke(userId) == false)
+        {
+            return Result.Failure<UserInfoClaims>(new OAuthError(RateLimitedCode, "subject rate limit"));
         }
 
         // The server maps scopes to claims. A claim that no granted scope allows is never in the response.
