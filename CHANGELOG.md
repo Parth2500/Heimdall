@@ -8,6 +8,8 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 #### 2026-12-16
 
+- Changed: the `/token` budget of a public client is for each of its users, 30 each minute (#153, `Heimdall:RateLimits:PublicClientUserIssuance`, DR-021). One user can no longer cause `429` for the others. A refused request leaves the code or refresh token unused.
+- Fixed: the `/userinfo` budget of a user is for each client, so one client cannot use it up for another (DR-021).
 - Added: `/revoke` limits (#136, DR-020). A public client gets 60 requests each minute for each IP. A confidential client gets 300 successful calls each minute. There is no limit for each `client_id` at `/authorize` and no limit for each tenant. Operators: `Heimdall:RateLimits:PublicRevocation` and `ClientRevocation`.
 - Fixed: a `/par` request of a public client no longer uses the issuance budget of the client. Anyone could use up that budget and block `/token` for its users. Public pushes now get 60 requests each minute for each IP (`Heimdall:RateLimits:PublicPush`, DR-020).
 - Added: two rate limits (#136). `/userinfo` allows 120 reads each minute for each user. `/introspect` allows 600 successful calls each minute for each client. A refused request gets `429` with `Retry-After`. Operators: `Heimdall:RateLimits:UserInfoSubject` and `ClientIntrospection`.

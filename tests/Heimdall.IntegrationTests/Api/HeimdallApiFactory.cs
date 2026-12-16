@@ -74,6 +74,7 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
             ["Heimdall:RateLimits:PublicRevocation:PermitLimit"] = "1000",
             ["Heimdall:RateLimits:ClientRevocation:PermitLimit"] = "1000",
             ["Heimdall:RateLimits:PublicPush:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:PublicClientUserIssuance:PermitLimit"] = "1000",
 
             // The smallest allowed Argon2id parameters keep the tests fast.
             ["Heimdall:PasswordHashing:MemoryKiB"] = "19456",

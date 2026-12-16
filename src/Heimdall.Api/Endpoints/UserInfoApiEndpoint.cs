@@ -63,13 +63,13 @@ internal static partial class UserInfoApiEndpoint
             credentials.Scheme,
             context.Request.Method,
             proofs.Count == 1 ? proofs[0] ?? string.Empty : null,
-            userId => limiter.TryAcquireSubject(requestContext.Tenant.Id, userId));
+            (clientId, userId) => limiter.TryAcquireSubject(requestContext.Tenant.Id, clientId, userId));
         var result = await userInfo.GetAsync(requestContext, request, context.RequestAborted)
             .ConfigureAwait(false);
         if (!result.IsSuccess)
         {
             LogRejected(logger, result.Error.Code, result.Error.AuditDetail ?? string.Empty);
-            if (result.Error.Code == UserInfoService.RateLimitedCode)
+            if (result.Error.Code == OAuthError.RateLimitedCode)
             {
                 await RateLimits.WriteRejectedAsync(context, limiter.SubjectWindow).ConfigureAwait(false);
                 return;

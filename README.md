@@ -176,7 +176,7 @@ Telemetry: set `OTEL_EXPORTER_OTLP_ENDPOINT` (for example `http://localhost:4317
 
 Behind a reverse proxy, list the proxy addresses in `Heimdall:ForwardedHeaders:KnownProxies` (or CIDR ranges in `KnownNetworks`). The proxy must keep the original Host header and set `X-Forwarded-For` and `X-Forwarded-Proto`. Without this setting, Heimdall ignores forwarded headers.
 
-Rate limits are in `Heimdall:RateLimits` (`Login`, `Challenge`, `Authorize`, `UserInfo`, `UserInfoSubject`, `ClientFailures`, `ClientIssuance`, `ClientIntrospection`, `PublicRevocation`, `ClientRevocation`, `PublicPush`, each with `PermitLimit` and `Window`). The counters are per server.
+Rate limits are in `Heimdall:RateLimits` (`Login`, `Challenge`, `Authorize`, `UserInfo`, `UserInfoSubject`, `ClientFailures`, `ClientIssuance`, `ClientIntrospection`, `PublicRevocation`, `ClientRevocation`, `PublicPush`, `PublicClientUserIssuance`, each with `PermitLimit` and `Window`). The counters are per server.
 
 Health probes: `/health/live` (the process answers) and `/health/ready` (the database answers). Set `Heimdall:Health:Port` to a management port in each deployment, so the probes answer only there.
 
