@@ -140,6 +140,21 @@ You need Docker for PostgreSQL.
    CREATE ROLE heimdall_platform_login LOGIN PASSWORD '<password>' IN ROLE heimdall_platform;
    ```
 
+## Browser tests
+
+The browser tests sign in, consent, refresh, and sign out in Chromium, against Heimdall and the demo SPA. CI runs them on each pull request that changes `src`, `tests`, or `ui`. They need Docker, and ports 7200 and 4300 must be free.
+
+1. Build the account pages and the demo SPA:
+   ```
+   cd ui && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build && cd ..
+   ```
+2. Run the tests. The first run downloads Chromium:
+   ```
+   HEIMDALL_BROWSER_TESTS=1 dotnet test tests/Heimdall.IntegrationTests --filter "FullyQualifiedName~IntegrationTests.Browser."
+   ```
+
+Without `HEIMDALL_BROWSER_TESTS=1`, `dotnet test` skips them.
+
 ## Manual tests with Bruno
 
 `tools/bruno` is a Bruno collection for each endpoint: discovery, JWKS, `client_credentials`, introspection, the session API, `/authorize` with PKCE and with PAR, `/userinfo`, refresh and reuse, `/revoke`, and sign-out. It needs no browser. See [tools/bruno/README.md](tools/bruno/README.md).
