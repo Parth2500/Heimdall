@@ -114,6 +114,7 @@ import { PageFrame } from './page-frame';
                 <button
                   class="hd-button hd-button--secondary"
                   type="submit"
+                  [attr.aria-label]="list.length > 1 ? 'Add a passkey for ' + account.email : null"
                   [attr.aria-disabled]="busy()"
                 >
                   Add a passkey

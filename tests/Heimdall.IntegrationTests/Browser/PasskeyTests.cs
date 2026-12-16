@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Deque.AxeCore.Playwright;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -23,6 +24,16 @@ public sealed partial class PasskeyTests(BrowserHost host) : BrowserTest(host)
         await page.GetByLabel("Name of the new passkey").FillAsync("Virtual key");
         await Button(page, "Add a passkey").ClickAsync();
         await Expect(page.GetByText("Passkey added.")).ToBeVisibleAsync();
+
+        // The accessibility tests see the empty page only. Here the list has a row, in both themes.
+        foreach (var theme in new[] { ColorScheme.Dark, ColorScheme.Light })
+        {
+            await page.EmulateMediaAsync(new() { ColorScheme = theme });
+            await page.EvaluateAsync(
+                "() => Promise.allSettled(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished))");
+            Assert.Empty((await page.RunAxe()).Violations.Select(v => $"{theme}: {v.Id}"));
+        }
+
 
         // "Confirm it is you" with the passkey (D90).
         await page.GotoAsync(Authorize("&prompt=login"));

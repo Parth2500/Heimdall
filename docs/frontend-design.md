@@ -141,6 +141,8 @@ Status: **Approved** by the owner on 2026-10-19.
 | Wrong credentials (401 `invalid_credentials`) | "The email or the password is not correct." The same text for an unknown account and a throttled account. |
 | Too many attempts (429) | "Too many attempts from this network. Try again in {n} seconds." The value comes from `Retry-After`. It is about the network, not the account, so it reveals nothing about accounts. |
 | Server busy (503) | "Heimdall is busy. Try again in a few seconds." |
+| Passkey refused (401 from `/session/v1/passkey-login`) | "Heimdall did not accept this passkey." The same text for every reason. |
+| No passkey used (the browser ends the request) | "No passkey was used. Try again, or use your password." |
 | No `request_id` | The page shows the signed-out text and no form. Sign-in without a client is not a supported flow yet. |
 
 Copy never says "locked", because Heimdall never locks an account (`PRODUCT.md`, Capabilities and Constraints).
@@ -517,3 +519,14 @@ Status: **Built** on 2026-12-16 from the approved [consent design note](consent-
 | `/account/passkeys` | Lists, adds, and removes the passkeys of each signed-in account. The account picker and `/account/apps` link to it. |
 
 A change needs a recent sign-in (D85). When Heimdall asks for one, `/account/passkeys` takes the password on the page and signs that account in again. The pages use the JSON forms of the browser (`parseCreationOptionsFromJSON`). A browser without them shows no passkey button.
+
+**Changes from the mockups.**
+
+| Mockup | Page | Reason |
+|---|---|---|
+| `MFA-Passkey`: a "Use your passkey" screen with a waiting state | No screen. The button opens the prompt of the browser. | A passkey is a full sign-in, not a second step (D79). |
+| `Portal-Security`: a portal with a side menu | The ledger card | The account portal is not built (#32). |
+| "Two-step sign-in", authenticator app, recovery codes | None | Heimdall has no second factor. |
+| "Rename" | None | The design note has no rename. The user removes the passkey and adds it again. |
+| "This device" mark | None | Heimdall cannot know which device holds a passkey. |
+| "Last used 2 days ago" | A full date | The other pages show full dates. |
