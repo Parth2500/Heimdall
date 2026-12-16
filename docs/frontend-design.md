@@ -483,3 +483,29 @@ These rows go into `docs/threat-model.md` when the owner approves this design:
 - The admin portal: a third application in the same workspace, on a platform origin, with its own CSP.
 - WebAuthn and passkeys (Phase 3): new states on the login page.
 - If static hosting moves to a CDN, the nonce must come from an edge function or move to hashes.
+
+### U20. Apps with access, and the more-access consent page
+
+Status: **Built** on 2026-12-16 from the approved [consent design note](consent-design.md) (DR-018, D68 to D77). The pages follow the `Edge-NewScopes` and `Portal-Apps` mockups.
+
+| Page | Shown to the user |
+|---|---|
+| `/account/consent` for a first request | As before. The note under the buttons says that Heimdall remembers an Allow, with a link to `/account/apps`. |
+| `/account/consent` when `already_allowed` is not empty | The title is "{client} asks for more access". The "New" list shows only the scopes that need a decision. "Already allowed (n)" is a closed list. The note says that a denial keeps the old access. |
+| `/account/apps` | One list for each signed-in account of the browser. Each app shows its name, its client ID, the allow date, its scopes, and "Remove access". The page names the account only when the browser holds more than one. |
+| `/account/select-account` | A link "Apps with access" next to "Sign out". |
+
+"Remove access" works at once, with no confirm step (D74). The app only asks again. The page calls `POST /session/v1/consents/revoke` with the `sid` of the account and the `client_id`, then reads the list again.
+
+**Changes from the mockups.**
+
+| Mockup | Page | Reason |
+|---|---|---|
+| The portal frame with a side menu | The card of the other account pages | The portal does not exist yet (#33). Decided in the design note (C7). |
+| "Returns to {host}" and "Device sign-in" in each row | None | The consents API does not give a redirect host or a grant type. |
+| The account row with "Switch" on the consent page | None | The consent page of U5 has no account row. The picker (U18) comes before it when several accounts are live. |
+| "Recent activity" and the other menu items | None | They come with the portal. |
+
+**Accessibility (U12).** Each "Remove access" button has the label "Remove access for {app}". The scope chips are a list with a label. "Already allowed" is a native `details` element, so the keyboard and screen readers work with no script. A failed removal shows the problem box with `role="alert"`. The account heading is visually hidden when only one account is listed.
+
+**Not built.** An automated accessibility test (#73) and a browser test (#72) do not exist yet. Dark mode of both pages follows the kit tokens, and the dark mockups were not compared.

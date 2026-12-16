@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Heimdall.Api.Hosting;
 using Heimdall.Application.Authorization;
 using Heimdall.Application.Common;
+using Heimdall.Application.Consents;
 using Heimdall.Application.Logout;
 using Heimdall.Application.Sessions;
 using Heimdall.Application.Users;
@@ -98,6 +99,16 @@ internal static partial class SessionEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .Produces<ErrorBody>(StatusCodes.Status400BadRequest)
             .Produces<ErrorBody>(StatusCodes.Status401Unauthorized)
+            .Produces<ErrorBody>(StatusCodes.Status403Forbidden)
+            .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType);
+        group.MapGet("/consents", ConsentsAsync)
+            .WithSummary("Returns the apps that each signed-in account of this browser allowed (D73, D74).")
+            .Produces<ConsentsBody>();
+        group.MapPost("/consents/revoke", RevokeConsentAsync)
+            .WithSummary("Removes the access of one app for one signed-in account of this browser (D71). It ends the tokens of that app.")
+            .Accepts<RevokeConsentBody>("application/json")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ErrorBody>(StatusCodes.Status400BadRequest)
             .Produces<ErrorBody>(StatusCodes.Status403Forbidden)
             .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType);
         MapRegistration(group);
@@ -369,6 +380,66 @@ internal static partial class SessionEndpoints
         return Results.NoContent();
     }
 
+    private static async Task<IResult> ConsentsAsync(HttpContext context, ConsentManagement consents)
+    {
+        OAuthResponses.NoStore(context.Response);
+        var accounts = await consents.ListAsync(
+            TenantResolutionMiddleware.GetRequestContext(context),
+            context.Request.Cookies[SessionCookie],
+            context.RequestAborted).ConfigureAwait(false);
+
+        return Results.Json(
+            new ConsentsBody([.. accounts.Select(a => new AccountAppsBody(
+                a.Sid,
+                a.Email,
+                [.. a.Apps.Select(p => new AppBody(p.ClientId, p.ClientName, p.Scopes, p.GrantedAt.ToUnixTimeSeconds()))]))]),
+            Json);
+    }
+
+    /// <summary>
+    /// Removes the access of one app (D71, D73). The same CSRF checks as the other changes apply. The user comes from the
+    /// <c>sid</c> in the browser's own session list, never from the body.
+    /// </summary>
+    private static async Task<IResult> RevokeConsentAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        ConsentManagement consents,
+        ILoggerFactory loggers)
+    {
+        var logger = loggers.CreateLogger(typeof(SessionEndpoints));
+        OAuthResponses.NoStore(context.Response);
+
+        if (await RefuseBrowserRequestAsync(context, antiforgery, logger).ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
+
+        RevokeConsentBody? body;
+        try
+        {
+            body = await context.Request.ReadFromJsonAsync<RevokeConsentBody>(Json, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is JsonException or BadHttpRequestException)
+        {
+            LogRefused(logger, "malformed or oversized body");
+            return Error(StatusCodes.Status400BadRequest, "invalid_request");
+        }
+
+        var done = await consents.RevokeAsync(
+            TenantResolutionMiddleware.GetRequestContext(context),
+            context.Request.Cookies[SessionCookie],
+            body?.Sid,
+            body?.ClientId,
+            context.RequestAborted).ConfigureAwait(false);
+        if (!done)
+        {
+            LogRefused(logger, "no signed-in account with this sid, or an unknown client");
+            return Error(StatusCodes.Status400BadRequest, "invalid_request");
+        }
+
+        return Results.NoContent();
+    }
+
     /// <summary>What the consent page shows for a stored request. Same origin only: Heimdall sends no CORS headers.</summary>
     private static async Task<IResult> ConsentPromptAsync(HttpContext context, ConsentService consent, ILoggerFactory loggers)
     {
@@ -386,7 +457,7 @@ internal static partial class SessionEndpoints
         }
 
         var prompt = result.Value;
-        return Results.Json(new ConsentPromptBody(prompt.ClientId, prompt.ClientName, prompt.Scopes, prompt.RedirectHost), Json);
+        return Results.Json(new ConsentPromptBody(prompt.ClientId, prompt.ClientName, prompt.Scopes, prompt.RedirectHost, prompt.AlreadyAllowed), Json);
     }
 
     /// <summary>
@@ -519,7 +590,8 @@ internal static partial class SessionEndpoints
         [property: JsonPropertyName("client_id")] string ClientId,
         [property: JsonPropertyName("client_name")] string ClientName,
         [property: JsonPropertyName("scopes")] IReadOnlyList<string> Scopes,
-        [property: JsonPropertyName("redirect_host")] string RedirectHost);
+        [property: JsonPropertyName("redirect_host")] string RedirectHost,
+        [property: JsonPropertyName("already_allowed")] IReadOnlyList<string> AlreadyAllowed);
 
     private sealed record LogoutBody(
         [property: JsonPropertyName("logout_request")] string? LogoutRequest,
@@ -528,6 +600,23 @@ internal static partial class SessionEndpoints
     private sealed record SelectBody(
         [property: JsonPropertyName("request_id")] string? RequestId,
         [property: JsonPropertyName("sid")] string? Sid);
+
+    private sealed record RevokeConsentBody(
+        [property: JsonPropertyName("sid")] string? Sid,
+        [property: JsonPropertyName("client_id")] string? ClientId);
+
+    private sealed record AppBody(
+        [property: JsonPropertyName("client_id")] string ClientId,
+        [property: JsonPropertyName("client_name")] string ClientName,
+        [property: JsonPropertyName("scopes")] IReadOnlyList<string> Scopes,
+        [property: JsonPropertyName("granted_at")] long GrantedAt);
+
+    private sealed record AccountAppsBody(
+        [property: JsonPropertyName("sid")] string Sid,
+        [property: JsonPropertyName("email")] string Email,
+        [property: JsonPropertyName("apps")] IReadOnlyList<AppBody> Apps);
+
+    private sealed record ConsentsBody([property: JsonPropertyName("accounts")] IReadOnlyList<AccountAppsBody> Accounts);
 
     private sealed record ForgetBody([property: JsonPropertyName("sid")] string? Sid);
 

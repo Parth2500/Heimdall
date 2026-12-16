@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using Heimdall.Application.Audit;
 using Heimdall.Application.Clients;
 using Heimdall.Application.Common;
+using Heimdall.Application.Consents;
 using Heimdall.Application.Logout;
 using Heimdall.Application.Sessions;
 using Heimdall.Domain.Audit;
@@ -48,12 +49,14 @@ public sealed class AuthorizationService
     private readonly IAuthorizationStore _store;
     private readonly SessionService _sessions;
     private readonly IIdTokenHintValidator _hints;
+    private readonly IConsentStore _consents;
     private readonly IAuditLog _audit;
     private readonly TimeProvider _time;
 
     public AuthorizationService(
         IClientStore clients,
         IAuthorizationStore store,
+        IConsentStore consents,
         SessionService sessions,
         IIdTokenHintValidator hints,
         IAuditLog audit,
@@ -61,6 +64,7 @@ public sealed class AuthorizationService
     {
         _clients = clients;
         _store = store;
+        _consents = consents;
         _sessions = sessions;
         _hints = hints;
         _audit = audit;
@@ -599,10 +603,14 @@ public sealed class AuthorizationService
                 : await ShowPageAsync(request, stored, new AuthorizeLogin(request.Id), cancellationToken).ConfigureAwait(false);
         }
 
-        if (client.RequireConsent || request.ForceConsent)
+        // D69: a covered request needs no page. prompt=consent always asks. A client with no require_consent never has a
+        // consent to check, unless the user approved on a page that prompt=consent forced (D77).
+        var needsDecision = (client.RequireConsent || request.ForceConsent)
+            && (request.ForceConsent
+                || await _consents.FindAsync(context.Tenant.Id, session.User.Id, client.Id, cancellationToken).ConfigureAwait(false) is not { } consent
+                || !consent.Covers(request.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+        if (needsDecision)
         {
-            // Persisted consent is a Phase 3 item. Until then, the user decides for each request on the consent page.
-            // prompt=consent asks for the page also when the client does not require it.
             if (promptNone)
             {
                 return ErrorRedirect(context, request.RedirectUri, request.State, "consent_required", "client requires consent");

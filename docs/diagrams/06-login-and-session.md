@@ -68,12 +68,31 @@ sequenceDiagram
     H->>DB: Store authorization request R (checked parameters)
     H->>B: 302 to /consent?request_id=R
     B->>H: GET /session/v1/consent?request_id=R
-    H->>B: Client name, scopes, redirect host (from R and the client registration)
+    H->>B: Client name, new scopes, already allowed scopes, redirect host (from R, the consent, and the client registration)
     B->>H: POST /session/v1/consent (JSON: request ID R, decision; antiforgery header; Origin)
-    H->>DB: Load R, store the decision and the user on R
+    H->>DB: Load R, store the decision and the user on R. An approval also adds the scopes to the consent (D68).
     B->>H: GET /oauth/v1/authorize/resume?request_id=R
     H->>DB: Decision of this user: approve inserts the code, deny deletes R
     H->>B: Redirect to redirect_uri (code, or error=access_denied)
+```
+
+## Remove an app (D71 to D75)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant H as Heimdall
+    participant DB as PostgreSQL
+
+    B->>H: GET /session/v1/consents
+    H->>DB: Sessions of the cookie, then the active consents of their users
+    H->>B: The apps of each signed-in account
+    B->>H: POST /session/v1/consents/revoke (JSON: sid, client_id; antiforgery header; Origin)
+    H->>H: The user is the user of this sid in the browser's own list (D73)
+    H->>DB: One transaction: revoke the consent, delete unredeemed codes, revoke the families (D71)
+    H->>DB: Audit event consent.revoked (D75)
+    H->>B: 204. The session and other apps stay.
 ```
 
 ## Sign-up (D57 to D64)

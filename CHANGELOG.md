@@ -6,6 +6,16 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-16
+
+- Added: persisted consent (#27, D68 to D77, DR-018). The client guide (`sign-in-users.md`, `register-a-client.md`, `errors-and-limits.md`, `refresh-tokens.md`) and the diagrams 02, 04 and 06 describe it. Steps 1 and 2: An approval on the consent page is stored for the user and the client. A later request that the consent covers gets a code with no page. A request with more scopes shows the page. `prompt=consent` always shows it. `prompt=none` with a request that is not covered returns `consent_required`.
+- Added: consent removal (step 3, D71, D75). One transaction revokes the consent, every unrevoked token family of the user and client (reason `consent_removed`), and every unredeemed authorization code of the user and client. The refresh token and the access token of that client stop working. The Heimdall session and other clients stay. The audit log gets `consent.revoked`. 
+- Added: `GET /session/v1/consents` lists the apps that each signed-in account of the browser allowed. `POST /session/v1/consents/revoke` (`sid`, `client_id`) removes one app. It needs the antiforgery token and the Origin check. The user is the user of the `sid` in the browser's own list (D73). An unknown `sid` or client gets `400 invalid_request`.
+- Added: the page `/account/apps` ("Apps with access", U20) lists the allowed apps of each signed-in account, with "Remove access". The consent page has a "asks for more access" variant with the new scopes first and "Already allowed" below. The account picker links to the apps page. The consent page no longer says that Heimdall asks again next time.
+- Changed: the removal deletes the unredeemed codes before it revokes the families, so a redemption at the same time cannot leave a live family.
+- Added: `GET /session/v1/consent` returns `already_allowed`, and `scopes` now lists only the scopes that need a decision.
+- Added: the migration `AddConsents` creates the `consents` table and copies one consent for each user and client with an active family of a client that requires consent (D72).
+
 #### 2026-12-15
 
 - Added: sign-up. `POST /session/v1/signup`, `/challenge/code` and `/challenge/password` send a six-digit code by email, then create the user with a verified address. Every address gets the same answer (D57 to D64, DR-017). Operators: set `Heimdall:Registration:CodeKey`.

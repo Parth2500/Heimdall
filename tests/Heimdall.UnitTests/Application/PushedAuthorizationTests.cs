@@ -25,6 +25,7 @@ public class PushedAuthorizationTests
     private readonly FakeTimeProvider _time = new(Now);
     private readonly InMemoryClientStore _clients = new();
     private readonly InMemoryAuthorizationStore _store = new();
+    private readonly InMemoryConsentStore _consents = new();
     private readonly FakeDpopProofValidator _proofs = new();
     private readonly InMemoryDpopReplayStore _replay = new();
     private readonly RecordingAuditLog _audit = new();
@@ -42,7 +43,7 @@ public class PushedAuthorizationTests
         _service = new PushedAuthorization(
             new ClientAuthenticator(_clients, new FakeClientAssertionValidator(), new InMemoryClientAssertionReplayStore(), _time),
             new DpopTokenCheck(_proofs, _replay),
-            new AuthorizationService(_clients, _store, sessions, _hints, _audit, _time),
+            new AuthorizationService(_clients, _store, _consents, sessions, _hints, _audit, _time),
             _audit,
             _time);
 

@@ -252,10 +252,12 @@ The outbox of emails (D60). A request that needs an email inserts one row in its
 | Column | Type | Note |
 |---|---|---|
 | `id` | uuid PK | |
-| `tenant_id`, `user_id`, `client_pk` | uuid | **Unique together.** |
-| `scope` | text | |
-| `granted_at` | timestamptz | |
+| `tenant_id`, `user_id`, `client_pk` | uuid | **Unique together** (D68). The `/authorize` lookup uses this index. Foreign keys to `tenants`, `users`, and `clients`. Row-level security applies. |
+| `scopes` | text[] | Check: at least one scope. The scopes that the user allowed. |
+| `granted_at` | timestamptz | The last approval. |
 | `revoked_at` | timestamptz, null | A revoked consent is kept as evidence (repudiation). |
+
+The migration `AddConsents` copies one consent for each user and client with an active family of a client that has `require_consent` (D72). The scopes are the union of the scopes of those families, and `granted_at` is the oldest family start. A second run changes nothing.
 
 ### `signing_keys`
 D19: each tenant has its own keys.
@@ -356,6 +358,19 @@ SET    id_hash = @new_hash, auth_time = @now, last_seen_at = @now, absolute_expi
 WHERE  tenant_id = @tenant AND id_hash = @old_hash AND revoked_at IS NULL;
 ```
 One row means success. The old session ID stops working at once, and the `sid` stays. Zero rows means that a sign-out ended the session first. Then the sign-in starts a new session with a new `sid`.
+
+**Remove a consent** (D71, `EfConsentStore.RevokeAsync`). Three statements in one transaction:
+
+```sql
+UPDATE consents SET revoked_at = :now
+WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND revoked_at IS NULL;   -- 0 rows: stop, change nothing
+DELETE FROM authorization_codes
+WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND family_id IS NULL;
+UPDATE token_families SET revoked_at = :now, revoked_reason = 'consent_removed'
+WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND revoked_at IS NULL;
+```
+
+The first statement is the lock. A second removal at the same time waits on the row, then matches no row and stops. A family that a reuse or a sign-out revoked keeps its reason. The delete comes before the family update on purpose. A redemption that runs at the same time holds its code row, so the delete waits. Then the delete skips that code, and the family update sees and revokes the new family. A redemption that starts later finds no code. The delete removes only unredeemed codes, because a family points to a redeemed code. One gap stays: an `/authorize` request that read the consent before the revocation can still insert a code after it (milliseconds). The session of the browser and the families of other clients do not change.
 
 **End a session** (`/oauth/v1/logout`, `/session/v1/logout`, D33). Three statements in one transaction:
 ```sql

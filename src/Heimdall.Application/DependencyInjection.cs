@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.AddScoped<AuthorizationService>();
         services.AddScoped<PushedAuthorization>();
         services.AddScoped<ConsentService>();
+        services.AddScoped<Consents.ConsentManagement>();
         services.AddScoped<LogoutService>();
         return services;
     }

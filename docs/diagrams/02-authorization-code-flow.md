@@ -28,18 +28,18 @@ sequenceDiagram
         B->>H: GET /oauth/v1/authorize/resume?request_id=...
         H->>DB: Load the stored request
     end
-    alt Client requires consent (decision for this request only until Phase 3)
+    alt Client requires consent, and no active consent covers the scopes (D69)
         H->>DB: Store the checked request, if it is not stored yet
         H->>B: 302 to /consent?request_id=...
         B->>H: GET /session/v1/consent?request_id=... (client name, scopes, redirect host)
         U->>B: Approve or deny
         B->>H: POST /session/v1/consent (JSON, antiforgery, request ID and decision only)
-        H->>DB: Store the decision and the user on the stored request
+        H->>DB: Store the decision on the request, and the consent (an approval adds the scopes), in one save (D68)
         B->>H: GET /oauth/v1/authorize/resume?request_id=...
         Note over H: A denial deletes the request and redirects with error=access_denied
     end
     H->>DB: Insert code hash (expires in 5 minutes, with dpop_jkt if sent) and delete the stored request if there is one, in one transaction
-    Note over H,DB: A signed-in user with no consent step gets the code at once. That request is never stored.
+    Note over H,DB: A signed-in user with no consent step, or a covered request, gets the code at once. That request is never stored. prompt=consent always shows the page.
     H->>B: Redirect to redirect_uri (code, state, iss)
     B->>C: GET callback
     C->>H: POST /token (grant_type, code, code_verifier, redirect_uri, client auth, optional DPoP proof)

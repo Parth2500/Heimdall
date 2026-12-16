@@ -29,7 +29,7 @@ These errors come back to your `redirect_uri` as query parameters, with `state` 
 | `access_denied` | The user refused consent. | Show a message. Do not retry at once. |
 | `login_required` | `prompt=none` and the user has no valid Heimdall session. With `login_hint` or `id_token_hint`: that user has no valid session in this browser. | Send the user to `/authorize` without `prompt=none`. |
 | `account_selection_required` | `prompt=none`, the browser holds several accounts, and your request has no hint. | Send `id_token_hint` or `login_hint` with `prompt=none`. Or send the user to `/authorize` without `prompt=none`. |
-| `consent_required` | `prompt=none` and your client needs consent. | Send the user to `/authorize` without `prompt=none`. |
+| `consent_required` | `prompt=none` and the user has not allowed all the scopes that you ask for. | Send the user to `/authorize` without `prompt=none`. |
 
 ### Errors on a Heimdall page
 
