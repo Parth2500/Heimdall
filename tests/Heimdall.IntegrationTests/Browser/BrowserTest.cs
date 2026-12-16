@@ -11,9 +11,38 @@ public sealed class BrowserGroup : ICollectionFixture<BrowserHost>
 }
 
 /// <summary>The steps that a user takes, shared by the browser tests.</summary>
-public abstract class BrowserTest(BrowserHost host)
+public abstract class BrowserTest(BrowserHost host) : IDisposable
 {
+    private readonly List<string> _violations = [];
+
     protected BrowserHost Host { get; } = host;
+
+    /// <summary>A new browser profile. A CSP violation on any of its pages fails the test (frontend-design.md, 6).</summary>
+    protected async Task<IBrowserContext> NewContextAsync()
+    {
+        var context = await Host.NewContextAsync();
+        await context.ExposeFunctionAsync<string, bool>("reportCspViolation", violation =>
+        {
+            _violations.Add(violation);
+            return true;
+        });
+        // Firefox asks for a favicon when it shows raw JSON. The policy blocks it, and no page needs it.
+        await context.AddInitScriptAsync(
+            """
+            addEventListener('securitypolicyviolation', e => {
+              if (!e.blockedURI.endsWith('/favicon.ico')) {
+                reportCspViolation(`${location.pathname}: ${e.violatedDirective} ${e.blockedURI}`);
+              }
+            });
+            """);
+        return context;
+    }
+
+    public void Dispose()
+    {
+        GC.SuppressFinalize(this);
+        Assert.Empty(_violations);
+    }
 
     /// <summary>A request to /authorize that an app could send. The S256 challenge is the RFC 7636 example.</summary>
     protected static string Authorize(string extra = "") =>

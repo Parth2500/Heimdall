@@ -10,7 +10,7 @@ public sealed class SignOutTests(BrowserHost host) : BrowserTest(host)
     [BrowserFact]
     public async Task Sign_out_from_the_app_ends_the_session_at_once()
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
         await SignInAsync(page);
 
@@ -30,7 +30,7 @@ public sealed class SignOutTests(BrowserHost host) : BrowserTest(host)
     [InlineData("?id_token_hint=not-a-token")]
     public async Task Sign_out_without_a_valid_hint_asks_the_user(string query)
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
         await SignInAsync(page);
 
@@ -48,7 +48,7 @@ public sealed class SignOutTests(BrowserHost host) : BrowserTest(host)
     [BrowserFact]
     public async Task The_picker_holds_several_accounts()
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
         await SignInAsync(page);
 
@@ -86,7 +86,7 @@ public sealed class SignOutTests(BrowserHost host) : BrowserTest(host)
     [InlineData("&max_age=0")]
     public async Task A_new_sign_in_can_be_required(string parameter)
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
         await SignInAsync(page);
 

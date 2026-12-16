@@ -10,7 +10,7 @@ public sealed class SignInTests(BrowserHost host) : BrowserTest(host)
     [BrowserFact]
     public async Task A_user_signs_in_to_the_demo_app_and_reads_userinfo()
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
 
         await SignInAsync(page);
@@ -23,7 +23,7 @@ public sealed class SignInTests(BrowserHost host) : BrowserTest(host)
     [BrowserFact]
     public async Task The_session_cookie_has_the_D11_flags()
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         await SignInAsync(await context.NewPageAsync());
 
         var cookie = Assert.Single(await context.CookiesAsync(), c => c.Name == "__Host-Heimdall.Session");
@@ -38,17 +38,8 @@ public sealed class SignInTests(BrowserHost host) : BrowserTest(host)
     [BrowserFact]
     public async Task Pages_and_endpoints_send_the_security_headers()
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
-        var violations = new List<string>();
-        page.Console += (_, message) =>
-        {
-            if (message.Text.Contains("Content Security Policy", StringComparison.Ordinal))
-            {
-                violations.Add(message.Text);
-            }
-        };
-
         var account = await page.GotoAsync(Authorize());
         await Expect(page.GetByLabel("Email address")).ToBeVisibleAsync();
         var discovery = await page.GotoAsync(BrowserHost.Issuer + "/.well-known/openid-configuration");
@@ -61,14 +52,12 @@ public sealed class SignInTests(BrowserHost host) : BrowserTest(host)
             Assert.Equal("nosniff", headers["x-content-type-options"]);
             Assert.Equal("no-referrer", headers["referrer-policy"]);
         }
-
-        Assert.Empty(violations);
     }
 
     [BrowserFact]
     public async Task A_request_from_an_unknown_client_stays_at_Heimdall()
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
 
         await page.GotoAsync(Authorize().Replace("client_id=demo-spa", "client_id=nobody", StringComparison.Ordinal));
@@ -80,7 +69,7 @@ public sealed class SignInTests(BrowserHost host) : BrowserTest(host)
     [BrowserFact]
     public async Task Consent_can_be_denied_allowed_and_removed()
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
 
         await page.GotoAsync(Authorize("&prompt=consent"));

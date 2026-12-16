@@ -8,7 +8,7 @@ public sealed class TokenTests(BrowserHost host) : BrowserTest(host)
     [BrowserFact]
     public async Task A_used_refresh_token_revokes_the_family()
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
         await SignInAsync(page);
         await Link(page, "Refresh and theft").ClickAsync();
@@ -22,7 +22,7 @@ public sealed class TokenTests(BrowserHost host) : BrowserTest(host)
     [BrowserFact]
     public async Task A_stolen_token_is_useless_without_the_DPoP_key()
     {
-        await using var context = await Host.NewContextAsync();
+        await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
         await SignInAsync(page);
         await Link(page, "Refresh and theft").ClickAsync();
