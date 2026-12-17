@@ -16,7 +16,7 @@ The suite runs locally, because the hosted suite cannot reach a development serv
 
 ## Steps
 
-All paths are relative to the repository root. Podman runs rootless (see the README).
+All paths are relative to the repository root. Podman runs rootless (see the [development guide](../../docs/development.md)).
 
 1. Clone the suite at the tested commit, apply the patch, and build it:
 ```

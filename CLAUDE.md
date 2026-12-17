@@ -46,6 +46,7 @@ docs/documentation.md        Client documentation home. Pages in docs/integratio
 docs/diagrams/               Mermaid diagrams. Update them in the same commit as a design change.
 docs/decisions/              One record for each change to a recorded decision (DR-001...). Write it in the same commit.
 docs/operations.md           Operations runbook. Update it with each new configuration section or job.
+docs/development.md          Tests, container image, and local tools for contributors.
 CHANGELOG.md                 Changes for client developers and operators, by phase and date.
 ```
 Dependencies point inward only. Domain must never import EF Core. `LayerRulesTests` fails the build when a layer rule breaks, or when `src` reads the system clock.
