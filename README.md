@@ -143,3 +143,7 @@ Phase 3 still needs tenant administration, the admin portal, the account portal,
 ## Security
 
 Report a vulnerability in private. See [SECURITY.md](SECURITY.md).
+
+## License
+
+[Apache License 2.0](LICENSE). The IBM Plex fonts keep their own license (SIL Open Font License 1.1).
