@@ -2,11 +2,11 @@
 
 [Documentation home](../../documentation.md)
 
-> **Status: the OpenID Connect part is tested.** Heimdall's integration tests run the Microsoft OpenID Connect handler against Heimdall: sign-in with and without PAR, the saved refresh token, and RP-initiated logout (`AspNetCoreOidcInteropTests`). The JWT bearer part is not tested yet. Test it before you depend on it, and report any change that it needs.
+> **Status: the OpenID Connect part is tested.** Heimdall's integration tests run the Microsoft OpenID Connect handler against Heimdall: sign-in with and without PAR, the saved refresh token, and RP-initiated logout (`AspNetCoreOidcInteropTests`). The plain `JwtBearer` example is not tested yet. Test it before you depend on it, and report any change that it needs. The integration tests do cover `AddHeimdallJwtBearer` of the `Heimdall.AspNetCore` package.
 
 This recipe connects an ASP.NET Core server app to Heimdall as a confidential client. It uses `Microsoft.AspNetCore.Authentication.OpenIdConnect`.
 
-To protect an API with Heimdall access tokens, see the `JwtBearer` example in [Validate access tokens](../validate-access-tokens.md#aspnet-core-with-jwtbearer).
+To sign in users with less code, use the [`Heimdall.AspNetCore` package](../sign-in-users.md#aspnet-core-with-heimdallaspnetcore). To protect an API, use [the package](../validate-access-tokens.md#aspnet-core-with-heimdallaspnetcore) or [plain `JwtBearer`](../validate-access-tokens.md#aspnet-core-with-jwtbearer).
 
 ## Registration
 

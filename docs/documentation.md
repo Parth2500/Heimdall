@@ -69,6 +69,7 @@ Each recipe uses a client that signs in with Heimdall today, or it says that it 
 | Request objects (`request`, JAR) | Not supported. |
 | RP-initiated logout (`end_session_endpoint`) | Supported, with a confirm page when the request has no ID token of the current session. See [Sign out](integration/sign-out.md). |
 | Back-channel logout | Supported. The `logout_token` carries `sid`. Front-channel logout is not supported, by design: browsers block third-party cookies in frames. |
+| Passkeys (WebAuthn) | Supported on Heimdall's own pages. Your app changes no code. See [Passkeys](integration/sign-in-users.md#passkeys). |
 | Sign-up, email code, and password reset | Supported on Heimdall's own pages. See [New users and forgotten passwords](integration/sign-in-users.md). Passwords are checked against known breaches. |
 | Dynamic client registration | Not supported. The operator registers clients. |
 | Token introspection (RFC 7662) | Supported for confidential clients. A sign-out or a revocation shows at once. See [Validate access tokens](integration/validate-access-tokens.md#revocation-and-logout). |

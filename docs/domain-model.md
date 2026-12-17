@@ -1,6 +1,6 @@
 # Heimdall Domain Model
 
-This document lists the rules that the Domain layer (`src/Heimdall.Domain`) enforces. Each rule refers to a decision in `docs/threat-model.md` (D1 to D49) or a table in `docs/schema-design.md`.
+This document lists the rules that the Domain layer (`src/Heimdall.Domain`) enforces. Each rule refers to a decision in `docs/threat-model.md` (D1 to D90) or a table in `docs/schema-design.md`.
 
 The Domain layer has no dependencies. It has no EF Core types. Each entity is created by a factory method that checks its rules. A broken rule throws `DomainException`.
 
@@ -67,7 +67,7 @@ The database enforces the most important rules a second time (unique indexes, ch
 
 | Entity | Rules | Reference |
 |---|---|---|
-| `Session` | Stores only the hash of the session ID. It is valid only when: not revoked, the tenant matches the request, the user matches and is active, it was created after the last password change, and neither the idle nor the absolute limit has passed. Activity never passes the absolute limit. `max_age` compares with the last sign-in, not the last activity. It has a public `sid` of 22 base64url characters (`SessionSid`), which is not the cookie secret. `Reauthenticate` gives the same session a new ID hash, a new sign-in time, and a new absolute limit. It keeps the `sid` and the creation time. It refuses a revoked session and an unchanged ID. It records the method of the latest sign-in, password or passkey (D89). | D11 to D13, D18, D29, D89 |
+| `Session` | Stores only the hash of the session ID. It records how the user signed in: password or passkey (D89). An authorization code records the same value. It is valid only when: not revoked, the tenant matches the request, the user matches and is active, it was created after the last password change, and neither the idle nor the absolute limit has passed. Activity never passes the absolute limit. `max_age` compares with the last sign-in, not the last activity. It has a public `sid` of 22 base64url characters (`SessionSid`), which is not the cookie secret. `Reauthenticate` gives the same session a new ID hash, a new sign-in time, and a new absolute limit. It keeps the `sid` and the creation time. It refuses a revoked session and an unchanged ID. It records the method of the latest sign-in, password or passkey (D89). | D11 to D13, D18, D29, D89 |
 | `AuthorizationRequest` (consent) | Records one consent decision and the user who made it. A decision counts only for that user. A later decision replaces it. | Consent page, Spoofing |
 | `Consent` | One row for each tenant, user, and client (D68). Covers a request only if active and every requested scope is in it. A new approval adds scopes to an active consent. After a revocation, a new approval starts with only the new scopes, so old scopes do not come back. | `/authorize`, Repudiation |
 

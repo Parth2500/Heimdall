@@ -1,6 +1,6 @@
 # Heimdall UI
 
-One Angular workspace (U1 in `docs/frontend-design.md`). It holds the `account` application (the Heimdall login, consent, error, and signed-out pages), the `demo` application (a sample client), and the `ui-kit` library (design tokens and the page frame, U13).
+One Angular workspace (U1 in `docs/frontend-design.md`). It holds the `account` application (the Heimdall login, consent, error, and signed-out pages), the `demo` application (a sample client), the `client` library (the Heimdall browser library, not on npm yet), and the `ui-kit` library (design tokens and the page frame, U16).
 
 ## Setup
 

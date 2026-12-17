@@ -2,7 +2,7 @@
 
 Heimdall is a custom OAuth 2.1 and OpenID Connect identity provider. It is a portfolio project built with strong attention to security. The plan is to reuse it as the login service for other projects.
 
-**Status:** early development. Phase 0 (threat model and design) is done. Phase 1 (core engine) is feature-complete: authorization code with PKCE, client credentials, refresh token rotation with family revocation, RS256 key rotation, and Argon2id. `/userinfo`, `/revoke`, consent, and row-level security come next. Do not use Heimdall in production.
+**Status:** in development. Phase 0 (threat model and design), Phase 1 (core engine), and Phase 2 (hardening) are done. Phase 3 (breadth) is in progress. Do not use Heimdall in production.
 
 ## Stack
 
@@ -26,14 +26,14 @@ Heimdall is a custom OAuth 2.1 and OpenID Connect identity provider. It is a por
 ## Documents
 
 - [Client documentation](docs/documentation.md): how to connect an application or API to Heimdall. Start here if you integrate with Heimdall.
-- [Threat model](docs/threat-model.md): STRIDE for each endpoint and trust boundary, with the security decisions (D1 to D56).
+- [Threat model](docs/threat-model.md): STRIDE for each endpoint and trust boundary, with the security decisions (D1 to D90).
 - [Schema design](docs/schema-design.md): tables, constraints, and the atomic SQL statements.
 - [Domain model](docs/domain-model.md): the rules that each entity enforces, with references to the decisions.
-- [Front-end design](docs/frontend-design.md): the Angular account pages and the demo SPA (decisions U1 to U17).
+- [Front-end design](docs/frontend-design.md): the Angular account pages and the demo SPA (decisions U1 to U20).
 - [Conformance results](docs/conformance.md): the OpenID Foundation conformance suite against Heimdall, and the reason for each result that is not a pass.
 - [Decision records](docs/decisions/README.md): one record for each change to a decision, with the reason. The [changelog](CHANGELOG.md) lists the changes by phase.
 - [Diagrams](docs/diagrams/README.md): architecture, flows, data model, key rotation.
-- [Mockups](docs/mockups/README.md): static HTML mockups of a proposed new look for the account pages, the emails and an account portal. Proposed, not approved.
+- [Mockups](docs/mockups/README.md): static HTML mockups of the account pages, the emails, and an account portal. The look is approved (U16). Some screens show features that are not built.
 
 ## Build and test
 
@@ -132,7 +132,7 @@ You need Docker for PostgreSQL.
    ```
    Heimdall finds the tenant from the host name, so the request must use `acme.localhost`. It refuses plain HTTP.
 
-   The login API for the Angular account pages is under `/session/v1` (`csrf`, `login`, `logout`, `me`, `consent`). It needs the antiforgery header, so test it with the integration tests, not plain `curl`. In Development, its OpenAPI 3.1 document is at `https://acme.localhost:7200/openapi/v1.json`, and the Scalar page at `https://acme.localhost:7200/scalar/`. A generator can make a client from the document. The OAuth and OpenID Connect endpoints are not in it: discovery and the RFCs describe them.
+   The API for the Angular account pages is under `/session/v1`. It covers sign-in, accounts, consent, sign-up, password reset, and passkeys. It needs the antiforgery header, so test it with the integration tests, not plain `curl`. In Development, its OpenAPI 3.1 document is at `https://acme.localhost:7200/openapi/v1.json`, and the Scalar page at `https://acme.localhost:7200/scalar/`. A generator can make a client from the document. The OAuth and OpenID Connect endpoints are not in it: discovery and the RFCs describe them.
 
    The local `heimdall` database user is a superuser, so it bypasses row-level security. The integration tests use restricted logins instead. To run locally with the same restriction, create the logins once, then use them in `ConnectionStrings:Heimdall` and `ConnectionStrings:HeimdallPlatform`. Keep the superuser for migrations and `seed-dev`.
    ```sql
@@ -210,8 +210,8 @@ To create a migration, use the pinned tool: `dotnet dotnet-ef migrations add <Na
 1. **Phase 0:** threat model and design documents. Done.
 2. **Phase 1:** core engine. Authorization code with PKCE, RS256 signing with key rotation, refresh token rotation with family revocation, Argon2id, `/userinfo`, `/revoke`, the consent API, the purge job, and row-level security. Done.
 3. **Phase 2:** hardening. DPoP, PAR, rate limiting, introspection, RP-initiated and back-channel logout, `private_key_jwt`, the OpenID conformance suite, the runbook, and the decision records. Done.
-4. **Phase 3:** breadth. The account picker (done), then account features first: registration, email verification, password reset and account recovery, for one shared tenant with open registration ([DR-015](docs/decisions/015-account-features-first-in-phase-3.md)). Then tenant administration, WebAuthn, admin portal, audit log, consent management. Client libraries like Microsoft's: a browser library with redirect and popup sign-in, and a .NET package for APIs.
-5. **Phase 4:** operations. CI, infrastructure as code, load tests.
+4. **Phase 3:** breadth. Done: the account picker, registration, email verification, password reset, persisted consent, passkeys, a browser client library, and a .NET package ([DR-015](docs/decisions/015-account-features-first-in-phase-3.md)). Not done: tenant administration, the admin portal, the account portal, and publishing the two packages.
+5. **Phase 4:** operations. Infrastructure as code and load tests. CI exists.
 
 ## Security
 

@@ -1,6 +1,6 @@
 # Heimdall Front Ends: Design
 
-Status: **Proposed** (2026-10-19). Each decision below has the ID `U1` to `U14`. A decision becomes recorded when the owner approves it. Until then, Claude asks before it builds against one.
+Status: the owner approved U1 to U12, U16, and U18. U19 and U20 are built from approved design notes. U13 and U15 are superseded. U14 (later work) and U17 are **proposed**. A decision becomes recorded when the owner approves it. Until then, Claude asks before it builds against one.
 
 Scope: two Angular applications.
 
@@ -256,7 +256,7 @@ The tokens and the frame component are in `ui/projects/ui-kit`. Tenant branding 
 
 ### U15. Visual direction: Burning Bridge (superseded by U16)
 
-Status: **Superseded** on 2026-10-25 by U16. The text stays here as a record. It was **approved** by the owner on 2026-10-23. The owner drew the direction with Claude in Figma ("Heimdall · Burning Bridge"). The owner asked the build to go further than the Figma frames. The direction contract is in `.impeccable/surfaces/ui-projects-account.md`.
+Status: **Superseded** on 2026-10-25 by U16. The text stays here as a record. It was **approved** by the owner on 2026-10-23. The owner drew the direction with Claude in Figma ("Heimdall · Burning Bridge"). The owner asked the build to go further than the Figma frames.
 
 **Decision.**
 
@@ -317,7 +317,7 @@ These items are not part of the first build. They are listed so that no page cla
 - RP-initiated logout (OpenID Connect `end_session_endpoint`, issue #40). Built on 2026-10-26, see U17.
 - An account picker for `prompt=select_account` (issue #41). Built on 2026-12-14, see U18.
 - A tenant display name. The pages show the host only, because no API returns a display name yet.
-- Registration, email verification, and password reset (threat model, out of scope). The login page has no "Forgot password" link until they exist. A link to a missing feature would break principle N8.
+- Registration, email verification, and password reset (issue #28). Built on 2026-12-15, see U19.
 
 ### U17. The sign-out pages carry no return address
 
@@ -436,7 +436,7 @@ sequenceDiagram
 | S2 | Done. `UiOptions`: `LoginPath = /account/login`, `ConsentPath = /account/consent`. | Configuration only. |
 | S3 | Done. `/authorize` error page: redirect to `/account/error?error={code}`. | Replaces the JSON body (U6). |
 | S4 | Done (D23). CORS for registered client origins on `/token`, `/revoke`, and `/userinfo`. The allowed origins are the origins of the client's redirect URIs. Never `*`. Discovery and JWKS allow any origin, because they are public. | Threat model, `/userinfo` CORS row. Needs its own threat model rows. |
-| S5 | OpenAPI document for `/session/v1` (issue #22). | For the typed client (U7). |
+| S5 | Done. OpenAPI document for `/session/v1` (issue #22). | For the typed client (U7). |
 | S6 | Done. `seed-dev` registers the demo SPA client. | Public client, redirect URI `https://demo.localhost:4300/callback`. |
 
 ## 6. Testing
@@ -477,7 +477,7 @@ These rows go into `docs/threat-model.md` when the owner approves this design:
 
 ## 9. Open questions for the owner
 
-1. Approve U14, or change it. U1 to U12, U16, and U18 are approved. U15 replaced U13 on 2026-10-23. U16 replaced U15 on 2026-10-25.
+1. Approve U14 and U17, or change them.
 2. Decided on 2026-10-19: the demo SPA uses `angular-auth-oidc-client` (U9). Changed on 2026-12-16 (DR-025).
 3. Build a BFF demo later (U10, alternative)?
 4. Decided on 2026-10-19: the account pages and the demo SPA are built in parallel. The demo SPA cannot finish a sign-in until S1 to S4 exist.

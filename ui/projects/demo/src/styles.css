@@ -1,6 +1,6 @@
 /* The demo is a client, not Heimdall. Its kit is client-kit.css, a copy of Heimdall's first look. Only demo layout is here. */
 
-/* Lapis means Heimdall. The demo is a client, so its actions use the client slate (DESIGN.md, One Meaning). */
+/* Lapis means Heimdall. The demo is a client, so its actions use the client slate (docs/brand/README.md, One Meaning). */
 :root {
   --hd-lapis: var(--hd-client);
   --hd-lapis-strong: var(--hd-client-strong);
