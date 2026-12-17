@@ -51,9 +51,9 @@ Throttle. Do not hard-lock accounts. A lock lets an attacker deny service to a v
 flowchart TB
     L1["Layer 1: IP rate limit (cheap, first)"]
     L2["Layer 2: backoff for each account and source (delay doubles with failures, never a lock)"]
-    L3["Layer 3: challenge after repeated failures (Phase 2)"]
-    L4["Layer 4: temporary IP block on strong signals (Phase 2)"]
-    L5["Layer 5: alert on credential stuffing patterns (Phase 2)"]
+    L3["Layer 3: challenge after repeated failures (later, not built)"]
+    L4["Layer 4: temporary IP block after failed client authentication (built for client endpoints)"]
+    L5["Layer 5: alert on credential stuffing patterns (later, not built)"]
     L1 --> L2 --> L3 --> L4 --> L5
 ```
 

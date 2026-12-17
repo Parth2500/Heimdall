@@ -25,7 +25,7 @@ Stack: .NET 10 (LTS), PostgreSQL, EF Core, Clean Architecture. Later: Angular fo
 - High request volume applies to JWKS, discovery, and offline token checks at resource servers. Those need a cache or a CDN, not extra code paths.
 - Write code that scales out: stateless servers, async I/O, no database call on hot read paths (cache client config and keys with explicit invalidation), hot-path SQL as single atomic statements.
 - Reject bad traffic cheaply, before the database and before Argon2id.
-- Throttle failed attempts. Do not hard-lock accounts, because a lock lets an attacker deny service to a victim. Layered abuse controls (per-IP, per-account backoff, challenge, temporary IP block) are a Phase 2 item.
+- Throttle failed attempts. Do not hard-lock accounts, because a lock lets an attacker deny service to a victim. Per-IP limits, per-account backoff, and an IP block after failed client authentication exist. A sign-in challenge and a credential stuffing alert are later work (DR-027).
 - Measure before tuning. Set numeric targets after the first k6 run (Phase 4).
 
 ## Project layout
@@ -82,7 +82,7 @@ Docker Compose for local dev (Postgres done), GitHub Actions CI (build and test 
 The current design is in `docs/schema-design.md` and `docs/domain-model.md`. Changes from the first draft: `SecurityKey` became `SigningKey` (one set for each tenant), `ReplacedByTokenHash` became the foreign key `replaced_by_id`, and the family is its own table (`token_families`). The unique index on the code hash is in the schema (with `tenant_id`).
 
 ## Endpoints in scope
-`/.well-known/openid-configuration`, `/.well-known/jwks.json`, `GET /oauth/v1/authorize`, `POST /oauth/v1/token`, `GET /oauth/v1/userinfo`, `POST /oauth/v1/revoke`. Planned: the `end_session_endpoint` (#40).
+`/.well-known/openid-configuration`, `/.well-known/jwks.json`, `GET /oauth/v1/authorize`, `POST /oauth/v1/token`, `GET /oauth/v1/userinfo`, `POST /oauth/v1/revoke`, `GET|POST /oauth/v1/logout` (the `end_session_endpoint`), `POST /oauth/v1/par`, `POST /oauth/v1/introspect`.
 Grants: Authorization Code + PKCE, Client Credentials, Refresh Token.
 
 ## STRIDE worked example: `/oauth/v1/authorize`

@@ -6,6 +6,10 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-17
+
+- Fixed (documents): `email_verified` is `true` for a user who entered the sign-up code. Two client pages said that it is always `false`.
+
 #### 2026-12-16
 
 - Added: a browser client library in `ui/projects/client` (#42): redirect and popup sign-in, renewal, sign-out, and an Angular adapter. It is not on npm yet. The demo SPA uses it. It gets one token for each API with `resource`.

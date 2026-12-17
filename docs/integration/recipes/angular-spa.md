@@ -223,4 +223,4 @@ See [DPoP](../dpop.md) for the proof rules.
 ## Known gaps
 
 - We have not confirmed that `angular-auth-oidc-client` checks the `iss` parameter in the authorization response (RFC 9207). If your app trusts more than one identity provider, check `iss` yourself before `checkAuth`.
-- `email_verified` is always `false`. Do not treat the email address as verified.
+- `email_verified` is `false` for a user that an operator made. Do not treat such an address as verified.

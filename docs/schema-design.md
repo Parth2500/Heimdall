@@ -235,7 +235,7 @@ One sign-up or password reset in progress (D57 to D61). The row holds no code an
 |---|---|---|
 | `id` | uuid PK | |
 | `tenant_id` | uuid | Row-level security applies. |
-| `purpose` | smallint | 1 sign-up, 2 reset. |
+| `purpose` | varchar(16) | Check: `sign_up` or `reset`. |
 | `email_normalized` | text | The address that receives the code. |
 | `name` | text, null | The name for the new user. Sign-up only. |
 | `code_hmac` | bytea | 32 bytes: HMAC-SHA256 over the tenant, the challenge, and the code. The key is outside the database (D58). |
@@ -252,7 +252,7 @@ The outbox of emails (D60). A request that needs an email inserts one row in its
 | `id` | uuid PK | |
 | `tenant_id` | uuid | Foreign key to `tenants`. |
 | `recipient` | varchar(254) | The address, as the user typed it. |
-| `template` | integer | The email template. Check: 1 to 5. |
+| `template` | integer | The email template. Check: 1 to 7. |
 | `protected_values` | text | The template values as JSON, encrypted with Data Protection. They can hold a code (D58). |
 | `created_at` | timestamptz | The purge job removes a row that is older than one day. |
 | `attempts` | integer | The sends that a job started. Check: not negative. |
@@ -457,7 +457,7 @@ The first statement of "End a session" is the lock. When two sign-outs of one se
 | Rule | Database | Application |
 |---|---|---|
 | A code redeems only once | Unique hash and the conditional `UPDATE` | Handles the zero-row result. |
-| Tenant isolation | Composite foreign keys. Row-level security is planned (see below). | EF Core global query filter. With no tenant set, no rows match. |
+| Tenant isolation | Composite foreign keys. Row-level security (see below). | EF Core global query filter. With no tenant set, no rows match. |
 | Public clients cannot use `client_credentials` | `CHECK` | Domain rule in `Client.Create` |
 | A `client_credentials` client has an audience | `CHECK` | Domain rule in `Client.Create` (D22) |
 | A secret belongs to a client of the same tenant | Composite foreign key `(tenant_id, client_pk)` | |
@@ -466,7 +466,7 @@ The first statement of "End a session" is the lock. When two sign-outs of one se
 | At most two valid secrets for a client | | Admin use case |
 | One `active` signing key for each tenant | Partial unique index on `(tenant_id) WHERE status = 'active'` | Key rotation use case |
 | One `pending` signing key for each tenant | Partial unique index `ux_signing_keys_one_pending` on `(tenant_id) WHERE status = 'pending'` | Two servers cannot both create the next key |
-| Audit events cannot change | Role rights (planned) | No update or delete code path |
+| Audit events cannot change | Role rights: the application role can only insert and select | No update or delete code path |
 | PKCE `S256`, `RS256` only (D17) | No column for the method. `algorithm` is `NOT NULL` with `CHECK (algorithm = 'RS256')`. `NOT NULL` matters, because a `CHECK` passes on `NULL`. | |
 
 The platform limits (minimum and maximum for each setting) live in configuration and are checked by the application. The database `CHECK` constraints hold only the outer bounds. They are the last defense if the application has a bug. They are wide on purpose, so a change in the limits does not need a migration.
@@ -475,7 +475,7 @@ The platform limits (minimum and maximum for each setting) live in configuration
 
 The first migration (`InitialCreate`) creates `tenants`, `clients`, `client_secrets`, `signing_keys`, and `audit_events`, with the constraints and indexes above. Integration tests in `tests/Heimdall.IntegrationTests` check the constraints against PostgreSQL with raw SQL.
 
-Later migrations add `users`, `sessions`, `authorization_requests`, `authorization_codes`, `token_families`, and `refresh_tokens`. Later migrations also add the consent decision columns and the purge indexes. Not built yet: `consents`, row-level security, and the role rights on `audit_events`.
+Later migrations add the other tables of this document, the consent decision columns, the purge indexes, row-level security, and the role rights on `audit_events`.
 
 ## Row-level security (D20)
 

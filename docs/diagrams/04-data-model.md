@@ -9,6 +9,10 @@ erDiagram
     tenants ||--o{ clients : has
     tenants ||--o{ signing_keys : has
     tenants ||--o{ sessions : has
+    tenants ||--o{ email_challenges : "waits for"
+    tenants ||--o{ email_outbox : "has to send"
+    tenants ||--o{ login_throttles : has
+    users ||--o{ login_throttles : "fails to sign in"
     tenants ||--o{ dpop_proofs : "has seen"
     tenants ||--o{ client_assertions : "has seen"
     clients ||--o{ client_secrets : "has (max 2 valid)"
@@ -149,6 +153,35 @@ erDiagram
         bytea challenge
         bytea session_hash
         timestamptz expires_at
+    }
+    email_challenges {
+        uuid id PK
+        uuid tenant_id FK
+        text purpose
+        text email_normalized
+        bytea code_hmac
+        bytea cookie_hash UK
+        uuid request_id
+        int attempts
+        timestamptz expires_at
+        timestamptz verified_at
+    }
+    email_outbox {
+        uuid id PK
+        uuid tenant_id FK
+        text recipient
+        int template
+        text protected_values
+        int attempts
+        timestamptz next_attempt_at
+    }
+    login_throttles {
+        uuid tenant_id PK
+        uuid user_id PK
+        text source_key PK
+        int failures
+        timestamptz last_failure_at
+        timestamptz throttled_until
     }
     signing_keys {
         uuid id PK

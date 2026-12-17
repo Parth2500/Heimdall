@@ -28,13 +28,13 @@ Heimdall is a custom OAuth 2.1 and OpenID Connect identity provider. It is a por
 
 ## Positioning
 
-Every behavior traces back to a written threat model (STRIDE for each trust boundary, decisions D1 to D23) and to RFC text. The UI shows the same rigor. Each page states only true facts, and each security choice on a page has a reason someone can defend.
+Every behavior traces back to a written threat model (STRIDE for each trust boundary, decisions D1 to D90) and to RFC text. The UI shows the same rigor. Each page states only true facts, and each security choice on a page has a reason someone can defend.
 
 ## Operating Context
 
 - A client sends a user to `GET /oauth/v1/authorize`. Heimdall shows login when no valid session exists, and consent when consent is missing.
 - Each tenant has its own subdomain, issuer, user pool, clients and signing keys (D19, D21). The login session is single sign-on across the clients of one tenant (D18).
-- Phase 3 adds tenant onboarding, an admin portal with RBAC, an immutable audit log, WebAuthn/passkeys and revocable consent for each client and scope.
+- Passkeys and revocable consent for each client and scope are built. Phase 3 still has to add tenant onboarding, an admin portal with RBAC, and an immutable audit log that an admin can read.
 - Docs follow ASD-STE100 style by hand. See the writing rules in `CLAUDE.md`. UI copy uses the same terms as the glossary in `docs/threat-model.md`.
 
 ## Capabilities and Constraints
@@ -53,20 +53,20 @@ Security rules from `docs/threat-model.md` apply to every page. A design or stac
 
 Open items:
 
-- The JSON login API is reviewed (threat model, login rows on CSRF, CORS, and XSS). Still open: the Angular bundle supply chain (proposed in U8) and the CSP for the Angular pages (proposed in U3). Both wait for owner approval in `docs/frontend-design.md`.
+- The JSON login API is reviewed (threat model, login rows on CSRF, CORS, and XSS). The owner approved the Angular supply-chain controls (U8) and the CSP of the pages (U3).
 - Tenant branding: not in scope now (see Brand Commitments).
 
 ## Brand Commitments
 
 - The name is Heimdall. The repository is `heimdall-idp`, and the namespaces are `Heimdall.*`.
 - The login and consent pages use only the Heimdall brand for now. Every tenant gets the same look. Tenant branding may come in Phase 3.
-- No logo or visual identity exists yet.
+- The visual identity is Ledger card (U16). The logo is the watcher's eye. See `docs/brand/README.md`.
 
 ## Evidence on Hand
 
-- `docs/threat-model.md`: STRIDE tables for each endpoint, login, sessions and tenants, decisions D1 to D23, glossary and platform defaults.
+- `docs/threat-model.md`: STRIDE tables for each endpoint, login, sessions and tenants, decisions D1 to D90, glossary and platform defaults.
 - `docs/schema-design.md`, `docs/domain-model.md`, `docs/diagrams/`: schema, Domain rules and Mermaid diagrams.
-- No users, customers, testimonials, benchmarks or conformance results exist yet. Do not invent them. The OpenID conformance suite run is a Phase 2 item, and k6 load targets come in Phase 4.
+- No users, customers, testimonials, or benchmarks exist. Do not invent them. The OpenID conformance suite ran locally, with a patch, so the results are not a certification (`docs/conformance.md`). k6 load targets come in Phase 4.
 - Heimdall is not ready for production. No page may say or imply otherwise.
 
 ## Accessibility & Inclusion
