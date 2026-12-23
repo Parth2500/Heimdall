@@ -29,7 +29,7 @@
     "@angular/cli": "^22.3.2",
     "@angular/compiler-cli": "^22.3.3",
     "jsdom": "^31.0.1",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
     "typescript": "~6.0.2",
     "undici": "8.14.1",
     "vitest": "^5.1.1"
