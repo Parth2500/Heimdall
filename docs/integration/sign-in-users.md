@@ -52,7 +52,7 @@ Redirect the browser to the `authorization_endpoint` with these query parameters
 |---|---|---|
 | `response_type` | Yes | `code` |
 | `client_id` | Yes | Your client ID. |
-| `redirect_uri` | Yes, if you registered more than one | One of your registered URIs, exactly. Always send it. |
+| `redirect_uri` | Yes, if you registered more than one | One of your registered URIs, exactly. Always send it. A native app can add a port to its loopback URI, see [redirect URI rules](register-a-client.md#redirect-uri-rules). |
 | `scope` | Yes | Space-separated. Include `openid` for an ID token. Each scope must be registered for your client. |
 | `code_challenge` | Yes | From step 2. |
 | `code_challenge_method` | Yes | `S256`. Heimdall refuses `plain` and a missing value. |
@@ -86,6 +86,10 @@ Host: acme.example.com
 
 Heimdall shows its own login page. If your client has consent turned on, Heimdall then shows a consent page. Your app never sees the user's password.
 
+If your client has consent turned on, the user decides once. Heimdall stores the approval for this user and your client. A later request with the same scopes, or fewer, shows no consent page. A request with more scopes shows the page, with the new scopes first. `prompt=consent` always shows the page.
+
+The user can remove your app at `/account/apps`. Then the refresh tokens and access tokens of your app stop working at once. The next request shows the consent page again. A refresh after a removal returns `invalid_grant`. Treat it as a sign-out of your app.
+
 If the user already has a valid Heimdall session, Heimdall skips the login page. The user goes straight back to your app.
 
 ### When Heimdall does not redirect back
@@ -93,6 +97,15 @@ If the user already has a valid Heimdall session, Heimdall skips the login page.
 Heimdall checks `client_id` and `redirect_uri` first. If either one is wrong, Heimdall shows its own error page. It never redirects to a URI that it has not matched, because that would be an open redirect.
 
 You see this case during development as "the user is stuck on a Heimdall error page". Check that `client_id` and `redirect_uri` match the registration exactly.
+
+### New users and forgotten passwords
+
+Heimdall shows the sign-up and reset pages inside the same sign-in. You build nothing for them.
+
+- **Sign-up.** The sign-in page shows "Create an account" when the tenant allows it. The user enters a name and an email address, then a six-digit code that Heimdall emails, then a password. After that, Heimdall continues your authorization request as for any sign-in. A tenant can close sign-up.
+- **Verified address.** A user who signed up has proven the address. Your `/userinfo` response then has `email_verified: true`. A user that an operator created has `false`. The `name` claim comes with the `profile` scope when the user gave a name.
+- **Forgot password.** The password step shows "Forgot password?". After a reset, Heimdall ends every session of the user and revokes every refresh token. Your app gets a [back-channel logout](sign-out.md) if you registered one. Your next token request with an old refresh token fails with `invalid_grant`. Send the user to `/authorize` again.
+- **No enumeration.** Heimdall gives the same answer for every address. Your app cannot learn whether an account exists, and neither can the user's visitors.
 
 ## Step 4: Handle the callback
 
@@ -206,7 +219,37 @@ Your library must check these items. Do not skip any of them.
 | `nonce` | Equals the `nonce` that you stored for this sign-in. |
 | `auth_time` | If you sent `max_age`, it is recent enough. |
 
-The ID token has these claims: `iss`, `sub`, `aud`, `iat`, `exp`, `auth_time`, and `nonce` (if you sent one). It has no `email` claim. Get the email address from [`/userinfo`](endpoint-reference.md#get-or-post-oauthv1userinfo).
+The ID token has these claims: `iss`, `sub`, `aud`, `iat`, `exp`, `auth_time`, `amr`, `sid`, and `nonce` (if you sent one). `amr` is `["pwd"]` for a password sign-in and `["pop","mfa"]` for a passkey sign-in (RFC 8176). It has no `email` claim. Get the email address from [`/userinfo`](endpoint-reference.md#get-or-post-oauthv1userinfo).
+
+## ASP.NET Core with `Heimdall.AspNetCore`
+
+A server-rendered .NET app needs no code for the steps above. Add a project reference to `src/Heimdall.AspNetCore`. It is not on NuGet yet.
+
+```csharp
+builder.Services
+    .AddAuthentication(options =>
+    {
+        options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
+    })
+    .AddCookie()
+    .AddHeimdallOpenIdConnect("https://acme.example.com", "orders-web", clientSecret, options =>
+    {
+        options.Scope.Add("email");
+    });
+```
+
+The redirect URI is `/signin-oidc` on your app, and the post-logout redirect URI is `/signout-callback-oidc`. Register both. To sign out, call `SignOutAsync` for both schemes.
+
+The package does not receive back-channel logouts. Your cookie stays valid after a sign-out from another app, until it expires.
+
+## Passkeys
+
+A user can sign in to Heimdall with a passkey or with a password. Your app sends the same requests for both. You change no code.
+
+If your app needs a passkey, check that `amr` in the ID token contains `pop`. Refuse the sign-in when it does not. No request parameter makes Heimdall ask for a passkey. So tell the user to sign in again with a passkey, and send `prompt=login`.
+
+A user adds and removes passkeys on the `/account/passkeys` page of your issuer. You can link to that page. A user needs a session on Heimdall to use it.
 
 ## Step 7: Start your own session
 

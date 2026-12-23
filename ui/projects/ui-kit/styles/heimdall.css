@@ -408,6 +408,50 @@ code,
   color: inherit;
 }
 
+.hd-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 2px solid var(--hd-ink);
+}
+
+.hd-row {
+  display: flex;
+  align-items: center;
+  gap: var(--hd-3);
+  border-bottom: 1px solid var(--hd-line);
+}
+
+.hd-row__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 3.25rem;
+  align-content: center;
+  padding: var(--hd-2) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.hd-row__text {
+  cursor: pointer;
+}
+
+.hd-link {
+  padding: var(--hd-2) 0;
+  border: 0;
+  background: none;
+  color: var(--hd-link);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .hd-note {
   padding-top: var(--hd-4);
   border-top: 1px solid var(--hd-line);
@@ -456,6 +500,12 @@ code,
     border-color: ButtonText;
   }
 
+  button.hd-row__text,
+  button.hd-link {
+    border: 2px solid ButtonText;
+    padding-inline: var(--hd-2);
+  }
+
   :focus-visible {
     outline: 3px solid Highlight;
   }
@@ -467,4 +517,90 @@ code,
   *::after {
     transition-duration: 1ms !important;
   }
+}
+
+/* ---------- Sign-up and reset ---------- */
+
+/* The steps of a sign-up. The current step is dark, and its text says so too (aria-current). */
+.hd-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--hd-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--hd-text-s);
+  color: var(--hd-ink-muted);
+}
+
+.hd-steps li {
+  padding-top: var(--hd-2);
+  border-top: 4px solid var(--hd-line);
+}
+
+.hd-steps li[aria-current='step'] {
+  border-top-color: var(--hd-act);
+  color: var(--hd-ink);
+  font-weight: 700;
+}
+
+.hd-steps li[data-done] {
+  border-top-color: var(--hd-act);
+}
+
+/* One field for the whole code: it takes a paste, and a password manager or a phone can fill it. */
+.hd-input--code {
+  font-family: var(--hd-mono);
+  font-size: var(--hd-text-title);
+  letter-spacing: 0.5em;
+  text-align: center;
+}
+
+.hd-checklist {
+  display: grid;
+  gap: var(--hd-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--hd-text-body);
+  color: var(--hd-ink-muted);
+}
+
+.hd-checklist li {
+  display: flex;
+  gap: var(--hd-3);
+  align-items: flex-start;
+}
+
+.hd-checklist hd-icon {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+  margin-top: 0.15em;
+}
+
+.hd-checklist li[data-done] {
+  color: var(--hd-ink);
+}
+
+.hd-checklist li[data-done] hd-icon {
+  color: var(--hd-act);
+}
+
+.hd-field-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--hd-3);
+}
+
+.hd-counter {
+  font-family: var(--hd-mono);
+  font-size: var(--hd-text-s);
+  color: var(--hd-ink-muted);
+}
+
+.hd-hint {
+  color: var(--hd-ink-muted);
+  font-size: var(--hd-text-s);
 }

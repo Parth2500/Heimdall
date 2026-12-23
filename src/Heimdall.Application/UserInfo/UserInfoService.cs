@@ -20,9 +20,10 @@ public static class UserInfoEndpoint
 /// <param name="Subject">The <c>sub</c>. It equals the <c>sub</c> of the ID token.</param>
 /// <param name="Email">Released for the <c>email</c> scope.</param>
 /// <param name="EmailVerified">
-/// Released with <see cref="Email"/>. Always false: Heimdall has no email verification yet (threat model, out of scope).
+/// Released with <see cref="Email"/>. True when the user proved control of the address with a code (D62).
 /// </param>
-public sealed record UserInfoClaims(string Subject, string? Email, bool? EmailVerified);
+/// <param name="Name">Released for the <c>profile</c> scope, when the user gave a name at sign-up.</param>
+public sealed record UserInfoClaims(string Subject, string? Email, bool? EmailVerified, string? Name = null);
 
 /// <summary>The authentication scheme of the <c>Authorization</c> header.</summary>
 public enum TokenScheme
@@ -39,7 +40,15 @@ public enum TokenScheme
 /// <param name="Scheme">The scheme that the token came with.</param>
 /// <param name="Method">The HTTP method. A DPoP proof must name it in <c>htm</c>.</param>
 /// <param name="DpopProof">The one <c>DPoP</c> header, or null.</param>
-public sealed record UserInfoRequest(string AccessToken, TokenScheme Scheme, string Method, string? DpopProof = null);
+/// <param name="AdmitSubject">
+/// The caller's limit for each user of a client. It gets the client ID and the subject after every token check passed, before any claim is released. Null: no limit.
+/// </param>
+public sealed record UserInfoRequest(
+    string AccessToken,
+    TokenScheme Scheme,
+    string Method,
+    string? DpopProof = null,
+    Func<string, Guid, bool>? AdmitSubject = null);
 
 /// <summary>
 /// <c>GET /oauth/v1/userinfo</c> (OpenID Connect Core, section 5.3). The caller sends an access token for the
@@ -150,9 +159,20 @@ public sealed class UserInfoService
             return Result.Failure<UserInfoClaims>(new OAuthError(InsufficientScopeCode, "openid scope missing"));
         }
 
+        // The permit comes after every token check, so a revoked token or a disabled user's token takes none (#136).
+        if (request.AdmitSubject?.Invoke(token.ClientId, userId) == false)
+        {
+            return Result.Failure<UserInfoClaims>(OAuthError.RateLimited("subject rate limit"));
+        }
+
         // The server maps scopes to claims. A claim that no granted scope allows is never in the response.
         var releaseEmail = token.Scopes.Contains("email", StringComparer.Ordinal);
-        var claims = new UserInfoClaims(user.Id.ToString(), releaseEmail ? user.Email : null, releaseEmail ? false : null);
+        var releaseProfile = token.Scopes.Contains("profile", StringComparer.Ordinal);
+        var claims = new UserInfoClaims(
+            user.Id.ToString(),
+            releaseEmail ? user.Email : null,
+            releaseEmail ? user.EmailVerifiedAt is not null : null,
+            releaseProfile ? user.Name : null);
 
         // Claim values are not in the audit log. Only the scopes that released them are.
         await _audit.WriteAsync(

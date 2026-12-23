@@ -29,7 +29,7 @@ These errors come back to your `redirect_uri` as query parameters, with `state` 
 | `access_denied` | The user refused consent. | Show a message. Do not retry at once. |
 | `login_required` | `prompt=none` and the user has no valid Heimdall session. With `login_hint` or `id_token_hint`: that user has no valid session in this browser. | Send the user to `/authorize` without `prompt=none`. |
 | `account_selection_required` | `prompt=none`, the browser holds several accounts, and your request has no hint. | Send `id_token_hint` or `login_hint` with `prompt=none`. Or send the user to `/authorize` without `prompt=none`. |
-| `consent_required` | `prompt=none` and your client needs consent. | Send the user to `/authorize` without `prompt=none`. |
+| `consent_required` | `prompt=none` and the user has not allowed all the scopes that you ask for. | Send the user to `/authorize` without `prompt=none`. |
 
 ### Errors on a Heimdall page
 
@@ -67,8 +67,16 @@ Heimdall limits requests to protect itself. A refused request gets `429`, a `Ret
 |---|---|---|
 | `/authorize` | 120 each minute for each IP address | Every request. |
 | Login | 5 each minute for each IP address | Every sign-in attempt. |
+| Passkey | 20 each minute for each IP address | The start of a passkey sign-in, and each change of passkeys. The check of a passkey sign-in counts as a login. |
 | `/token` and `/revoke` failures | 60 each minute for each IP address | Failed requests only. Normal traffic does not count. |
-| `/token` issuance | 300 each minute for each client | Successful token responses only. |
+| `/token` issuance, confidential client | 300 each minute for each client | Successful token responses only. |
+| `/token` issuance, public client | 30 each minute for each user | A refused request keeps your code or refresh token unused. Send it again after `Retry-After`. |
+| `/userinfo` | 600 each minute for each IP address | Every request. |
+| `/userinfo` for each user of your client | 120 each minute | Requests with a valid token. |
+| `/introspect` | 600 each minute for each client | Successful calls only. |
+| `/revoke`, public client | 60 each minute for each IP address | Every request. |
+| `/revoke`, confidential client | 300 each minute for each client | Successful calls only. |
+| `/par`, public client | 60 each minute for each IP address | Every request. |
 
 The operator can change these values. The counters are on each Heimdall server, so the real limit can be higher. Do not depend on the exact numbers.
 

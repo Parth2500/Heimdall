@@ -1,0 +1,32 @@
+meta {
+  name: Sign in the second user
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{issuer}}/session/v1/login
+  body: json
+  auth: none
+}
+
+headers {
+  X-XSRF-TOKEN: {{xsrf}}
+}
+
+body:json {
+  {
+    "email": "{{secondUserEmail}}",
+    "password": "{{secondUserPassword}}"
+  }
+}
+
+docs {
+  The second sign-in goes into the same browser. Both accounts are now signed in. A browser holds at most five.
+}
+
+tests {
+  test("signs the second user in", function () {
+    expect(res.getStatus()).to.equal(204);
+  });
+}

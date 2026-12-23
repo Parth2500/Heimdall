@@ -43,7 +43,8 @@ Heimdall follows the standards. You do not need a Heimdall library. Use a certif
 
 Each recipe uses a client that signs in with Heimdall today, or it says that it is not tested yet.
 
-- [Angular single-page app](integration/recipes/angular-spa.md) with `angular-auth-oidc-client`. Source: the demo SPA in `ui/projects/demo`.
+- [Angular app with the Heimdall client library](integration/recipes/angular-library.md). Source: the demo SPA in `ui/projects/demo`.
+- [Angular single-page app](integration/recipes/angular-spa.md) with `angular-auth-oidc-client`.
 - [Node.js server](integration/recipes/node-server.md) with `openid-client` and `jose`. Source: the Huginn chat app.
 - [ASP.NET Core](integration/recipes/aspnet-core.md) with the Microsoft OpenID Connect and JWT bearer handlers. The integration tests run the OpenID Connect handler against Heimdall. The JWT bearer part is not tested yet.
 
@@ -57,7 +58,7 @@ Each recipe uses a client that signs in with Heimdall today, or it says that it 
 | Discovery and JWKS | Supported. |
 | `iss` in the authorization response (RFC 9207) | Supported. |
 | Resource indicators (`resource`, RFC 8707) | Supported at `/token`. |
-| Userinfo endpoint | Supported. It releases `sub`, `email`, and `email_verified`. |
+| Userinfo endpoint | Supported. It releases `sub`, `name`, `email`, and `email_verified`. |
 | Token revocation (RFC 7009) | Supported for refresh tokens. |
 | DPoP (RFC 9449) | Supported: `dpop_jkt` at `/authorize`, bound access tokens, bound refresh tokens for public clients, bound tokens at `/userinfo`, and `dpop_signing_alg_values_supported` in discovery. No `DPoP-Nonce` yet. |
 | Client authentication | `client_secret_basic` or `private_key_jwt` (RFC 7523) for confidential clients, one method for each client. `none` for public clients. See [Authenticate with a private key](integration/private-key-jwt.md). |
@@ -68,6 +69,8 @@ Each recipe uses a client that signs in with Heimdall today, or it says that it 
 | Request objects (`request`, JAR) | Not supported. |
 | RP-initiated logout (`end_session_endpoint`) | Supported, with a confirm page when the request has no ID token of the current session. See [Sign out](integration/sign-out.md). |
 | Back-channel logout | Supported. The `logout_token` carries `sid`. Front-channel logout is not supported, by design: browsers block third-party cookies in frames. |
+| Passkeys (WebAuthn) | Supported on Heimdall's own pages. Your app changes no code. See [Passkeys](integration/sign-in-users.md#passkeys). |
+| Sign-up, email code, and password reset | Supported on Heimdall's own pages. See [New users and forgotten passwords](integration/sign-in-users.md). Passwords are checked against known breaches. |
 | Dynamic client registration | Not supported. The operator registers clients. |
 | Token introspection (RFC 7662) | Supported for confidential clients. A sign-out or a revocation shows at once. See [Validate access tokens](integration/validate-access-tokens.md#revocation-and-logout). |
 | Silent renew in a hidden iframe | Not supported, by design. Heimdall pages refuse to load in a frame. Use refresh tokens. |

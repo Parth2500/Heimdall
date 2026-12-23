@@ -1,16 +1,20 @@
 using Heimdall.Application.Audit;
 using Heimdall.Application.Clients;
 using Heimdall.Application.Common;
+using Heimdall.Application.Consents;
 using Heimdall.Application.Sessions;
 using Heimdall.Domain.Audit;
 using Heimdall.Domain.Clients;
+using Heimdall.Domain.Consents;
 using Heimdall.Domain.Tokens;
 
 namespace Heimdall.Application.Authorization;
 
 /// <summary>What the consent page shows. Every value comes from the stored request and the client registration.</summary>
+/// <param name="Scopes">The scopes that the user decides on now.</param>
 /// <param name="RedirectHost">The host of the registered redirect URI, so the user sees where the browser goes next.</param>
-public sealed record ConsentPrompt(string ClientId, string ClientName, IReadOnlyList<string> Scopes, string RedirectHost);
+/// <param name="AlreadyAllowed">The requested scopes that an earlier approval covers (D69). Empty when nothing is covered.</param>
+public sealed record ConsentPrompt(string ClientId, string ClientName, IReadOnlyList<string> Scopes, string RedirectHost, IReadOnlyList<string> AlreadyAllowed);
 
 /// <summary>
 /// The consent page API for a client that requires consent. The user decides for one stored request. The page sends the
@@ -18,7 +22,7 @@ public sealed record ConsentPrompt(string ClientId, string ClientName, IReadOnly
 /// Tampering). After a decision, the page sends the browser to <c>/authorize/resume</c>, which issues the code or the
 /// <c>access_denied</c> error.
 /// </summary>
-/// <remarks>Persisted consent, so that a user approves a client once, is a Phase 3 item. Until then, each request asks.</remarks>
+/// <remarks>An approval is stored for the user and the client (D68), so a later request that it covers shows no page (D69).</remarks>
 public sealed class ConsentService
 {
     /// <summary>The page has no usable session for the request. It sends the user to the login page.</summary>
@@ -26,14 +30,16 @@ public sealed class ConsentService
 
     private readonly IClientStore _clients;
     private readonly IAuthorizationStore _store;
+    private readonly IConsentStore _consents;
     private readonly SessionService _sessions;
     private readonly IAuditLog _audit;
     private readonly TimeProvider _time;
 
-    public ConsentService(IClientStore clients, IAuthorizationStore store, SessionService sessions, IAuditLog audit, TimeProvider time)
+    public ConsentService(IClientStore clients, IAuthorizationStore store, IConsentStore consents, SessionService sessions, IAuditLog audit, TimeProvider time)
     {
         _clients = clients;
         _store = store;
+        _consents = consents;
         _sessions = sessions;
         _audit = audit;
         _time = time;
@@ -51,16 +57,46 @@ public sealed class ConsentService
             return Result.Failure<ConsentPrompt>(loaded.Error);
         }
 
-        var (request, client, _) = loaded.Value;
+        var (request, client, userId) = loaded.Value;
+        var requested = request.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        // D69: the page shows the new scopes, and lists what an active consent already has. prompt=consent asks again for
+        // everything, so it shows all scopes as new.
+        var allowed = request.ForceConsent
+            ? null
+            : await _consents.FindAsync(context.Tenant.Id, userId, client.Id, cancellationToken).ConfigureAwait(false);
+        var already = allowed is { RevokedAt: null } ? requested.Where(s => allowed.Scopes.Contains(s, StringComparer.Ordinal)).ToList() : [];
         return Result.Success(new ConsentPrompt(
             client.ClientId,
             client.Name,
-            request.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries),
-            new Uri(request.RedirectUri).Host));
+            [.. requested.Except(already, StringComparer.Ordinal)],
+            new Uri(request.RedirectUri).Host,
+            already));
     }
 
     /// <summary>Records the decision of the signed-in user. The page then sends the browser to the resume path.</summary>
     public async Task<Result<bool>> DecideAsync(
+        RequestContext context,
+        string? requestId,
+        string? sessionId,
+        bool approve,
+        CancellationToken cancellationToken)
+    {
+        // D76: two approvals at the same time for one user and client end with one row. The loser reads the row that the
+        // winner saved, adds its scopes, and saves again. A request that is really used fails the second load.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            if (await TryDecideAsync(context, requestId, sessionId, approve, cancellationToken).ConfigureAwait(false) is { } result)
+            {
+                return result;
+            }
+        }
+
+        return Result.Failure<bool>(OAuthError.InvalidRequest("request already used"));
+    }
+
+    /// <summary>Null when a save met a conflict. The caller tries again once.</summary>
+    private async Task<Result<bool>?> TryDecideAsync(
         RequestContext context,
         string? requestId,
         string? sessionId,
@@ -75,13 +111,29 @@ public sealed class ConsentService
 
         var (request, client, userId) = loaded.Value;
         request.DecideConsent(userId, approve);
+        if (approve)
+        {
+            // D68: the approval and the decision save together.
+            var now = _time.GetUtcNow();
+            var scopes = request.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (await _consents.FindAsync(context.Tenant.Id, userId, client.Id, cancellationToken).ConfigureAwait(false) is { } existing)
+            {
+                existing.Approve(scopes, now);
+            }
+            else
+            {
+                _consents.Add(Consent.Grant(Guid.CreateVersion7(), context.Tenant.Id, userId, client.Id, scopes, now));
+            }
+        }
+
         try
         {
             await _store.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await _consents.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (ConcurrentUpdateException)
         {
-            return Result.Failure<bool>(OAuthError.InvalidRequest("request already used"));
+            return null;
         }
 
         // Threat model, consent page, Repudiation: each decision is audited, a denial too.

@@ -30,5 +30,7 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.Status).HasConversion(new SnakeCaseEnumConverter<UserStatus>()).HasMaxLength(32);
         builder.Property(u => u.CreatedAt);
         builder.Property(u => u.PasswordChangedAt);
+        builder.Property(u => u.Name).HasMaxLength(User.MaxNameLength);
+        builder.Property(u => u.EmailVerifiedAt);
     }
 }

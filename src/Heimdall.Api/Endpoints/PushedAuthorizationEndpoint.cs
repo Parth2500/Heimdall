@@ -39,9 +39,17 @@ internal static partial class PushedAuthorizationEndpoint
             return;
         }
 
-        // Each push stores a row, so it counts against the client's issuance budget, like a token.
+        // Each push stores a row, so it has a limit, like a token.
         var requestContext = TenantResolutionMiddleware.GetRequestContext(context);
-        if (limiter.IsClientBlocked(requestContext.Tenant.Id, parsed.ClientId))
+        // Only an authenticated push uses the client's budget, which /token shares. A public push proves nothing, so it
+        // counts by address (DR-020).
+        if (!parsed.HasCredential && !limiter.TryAcquirePublicPush(context))
+        {
+            await RateLimits.WriteRejectedAsync(context, limiter.PublicPushWindow).ConfigureAwait(false);
+            return;
+        }
+
+        if (parsed.HasCredential && limiter.IsClientBlocked(requestContext.Tenant.Id, parsed.ClientId))
         {
             await RateLimits.WriteRejectedAsync(context, limiter.IssuanceWindow).ConfigureAwait(false);
             return;
@@ -67,7 +75,10 @@ internal static partial class PushedAuthorizationEndpoint
             return;
         }
 
-        limiter.RecordIssued(requestContext.Tenant.Id, parsed.ClientId!);
+        if (parsed.HasCredential)
+        {
+            limiter.RecordIssued(requestContext.Tenant.Id, parsed.ClientId!);
+        }
 
         // RFC 9126, section 2.2: 201 with the reference and its lifetime. A cache must not keep a request_uri.
         OAuthResponses.NoStore(context.Response);

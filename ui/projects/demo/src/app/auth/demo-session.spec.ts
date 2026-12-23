@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { OidcSecurityService, PublicEventsService } from 'angular-auth-oidc-client';
-import { EMPTY, of, throwError } from 'rxjs';
+import { HeimdallClient } from 'heimdall-client';
 import { HeimdallDiscovery } from './discovery';
 import { DemoSession, RESUME_FLAG, SIGNED_OUT_FLAG, knownErrorOrUnknown } from './demo-session';
 
@@ -20,27 +19,28 @@ describe('knownErrorOrUnknown', () => {
   });
 });
 
-describe('DemoSession.start', () => {
-  let oidc: {
-    checkAuth: ReturnType<typeof vi.fn>;
-    authorize: ReturnType<typeof vi.fn>;
-    getRefreshToken: ReturnType<typeof vi.fn>;
+function fakeClient() {
+  return {
+    onTokens: vi.fn(),
+    handleRedirect: vi.fn().mockResolvedValue(null),
+    loginRedirect: vi.fn().mockResolvedValue(undefined),
+    loginPopup: vi.fn().mockResolvedValue({ sub: 'u1' }),
+    logout: vi.fn().mockResolvedValue(undefined),
   };
+}
+
+describe('DemoSession', () => {
+  let client: ReturnType<typeof fakeClient>;
   let session: DemoSession;
   let endpoints: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     endpoints = vi.fn().mockResolvedValue({});
     sessionStorage.clear();
-    oidc = {
-      checkAuth: vi.fn(),
-      authorize: vi.fn(),
-      getRefreshToken: vi.fn(() => of('RT1')),
-    };
+    client = fakeClient();
     TestBed.configureTestingModule({
       providers: [
-        { provide: OidcSecurityService, useValue: oidc },
-        { provide: PublicEventsService, useValue: { registerForEvents: () => EMPTY } },
+        { provide: HeimdallClient, useValue: client },
         { provide: HeimdallDiscovery, useValue: { endpoints } },
       ],
     });
@@ -48,7 +48,7 @@ describe('DemoSession.start', () => {
   });
 
   it('signs in after a valid callback and sets the resume flag', async () => {
-    oidc.checkAuth.mockReturnValue(of({ isAuthenticated: true }));
+    client.handleRedirect.mockResolvedValue({ sub: 'u1' });
 
     await session.start(`${APP}/callback?code=c&state=s`);
 
@@ -56,34 +56,41 @@ describe('DemoSession.start', () => {
     expect(sessionStorage.getItem(RESUME_FLAG)).toBe('1');
   });
 
+  it('does nothing more in the window of a popup', async () => {
+    sessionStorage.setItem(RESUME_FLAG, '1');
+    client.handleRedirect.mockResolvedValue('popup');
+
+    await session.start(`${APP}/callback?code=c&state=s`);
+
+    expect(session.inPopup()).toBe(true);
+    expect(client.loginRedirect).not.toHaveBeenCalled();
+  });
+
   it('goes back to /authorize after a reload when the flag is set', async () => {
     sessionStorage.setItem(RESUME_FLAG, '1');
-    oidc.checkAuth.mockReturnValue(of({ isAuthenticated: false }));
 
     await session.start(`${APP}/tokens`);
 
-    expect(oidc.authorize).toHaveBeenCalledOnce();
+    expect(client.loginRedirect).toHaveBeenCalledOnce();
     // The flag is gone, so a failed sign-in cannot start a redirect loop.
     expect(sessionStorage.getItem(RESUME_FLAG)).toBeNull();
   });
 
   it('stays signed out and shows the code when Heimdall sends an error', async () => {
     sessionStorage.setItem(RESUME_FLAG, '1');
-    oidc.checkAuth.mockReturnValue(of({ isAuthenticated: false }));
+    client.handleRedirect.mockRejectedValue(new Error('denied'));
 
     await session.start(`${APP}/callback?error=access_denied&state=s`);
 
-    expect(oidc.authorize).not.toHaveBeenCalled();
+    expect(client.loginRedirect).not.toHaveBeenCalled();
     expect(session.state()).toBe('signed-out');
     expect(session.error()).toBe('access_denied');
   });
 
   it('stays signed out on a first visit', async () => {
-    oidc.checkAuth.mockReturnValue(of({ isAuthenticated: false }));
-
     await session.start(`${APP}/`);
 
-    expect(oidc.authorize).not.toHaveBeenCalled();
+    expect(client.loginRedirect).not.toHaveBeenCalled();
     expect(session.state()).toBe('signed-out');
   });
 
@@ -92,66 +99,32 @@ describe('DemoSession.start', () => {
 
     await session.signIn();
 
-    expect(oidc.authorize).not.toHaveBeenCalled();
+    expect(client.loginRedirect).not.toHaveBeenCalled();
     expect(session.unreachable()).toBe(true);
     expect(session.state()).toBe('signed-out');
   });
 
-  it('goes to /authorize when discovery answers', async () => {
-    await session.signIn();
+  it('asks Heimdall for the account picker to switch account', async () => {
+    await session.switchAccount();
 
-    expect(oidc.authorize).toHaveBeenCalledOnce();
-    expect(session.unreachable()).toBe(false);
-  });
-});
-
-describe('DemoSession.signOut', () => {
-  let oidc: {
-    checkAuth: ReturnType<typeof vi.fn>;
-    revokeRefreshToken: ReturnType<typeof vi.fn>;
-    logoff: ReturnType<typeof vi.fn>;
-  };
-  let session: DemoSession;
-
-  beforeEach(() => {
-    sessionStorage.clear();
-    oidc = {
-      checkAuth: vi.fn(() => of({ isAuthenticated: false })),
-      revokeRefreshToken: vi.fn(() => of({})),
-      logoff: vi.fn(() => of(null)),
-    };
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: OidcSecurityService, useValue: oidc },
-        { provide: PublicEventsService, useValue: { registerForEvents: () => EMPTY } },
-        { provide: HeimdallDiscovery, useValue: { endpoints: vi.fn() } },
-      ],
-    });
-    session = TestBed.inject(DemoSession);
+    expect(client.loginRedirect).toHaveBeenCalledWith({ prompt: 'select_account' });
   });
 
-  it('revokes first, then sends the browser to the end_session_endpoint', async () => {
+  it('is signed in after a popup sign-in', async () => {
+    await session.signInWithPopup();
+
+    expect(session.state()).toBe('signed-in');
+  });
+
+  it('signs out at Heimdall and allows no reload to sign in again', async () => {
     sessionStorage.setItem(RESUME_FLAG, '1');
 
     await session.signOut();
 
-    expect(oidc.revokeRefreshToken).toHaveBeenCalledOnce();
-    expect(oidc.logoff).toHaveBeenCalledOnce();
-    expect(oidc.revokeRefreshToken.mock.invocationCallOrder[0]).toBeLessThan(
-      oidc.logoff.mock.invocationCallOrder[0],
-    );
-    // No reload may sign the user in again on the way out.
+    expect(client.logout).toHaveBeenCalledOnce();
     expect(sessionStorage.getItem(RESUME_FLAG)).toBeNull();
     expect(sessionStorage.getItem(SIGNED_OUT_FLAG)).toBe('1');
     expect(session.state()).toBe('redirecting');
-  });
-
-  it('still signs out at Heimdall when the revocation fails', async () => {
-    oidc.revokeRefreshToken.mockReturnValue(throwError(() => new Error('offline')));
-
-    await session.signOut();
-
-    expect(oidc.logoff).toHaveBeenCalledOnce();
   });
 
   it('says once, after the trip back, that the Heimdall session ended', async () => {

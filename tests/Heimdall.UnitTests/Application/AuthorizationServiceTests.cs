@@ -26,6 +26,7 @@ public class AuthorizationServiceTests
     private readonly FakeTimeProvider _time = new(Now);
     private readonly InMemoryClientStore _clients = new();
     private readonly InMemoryAuthorizationStore _store = new();
+    private readonly InMemoryConsentStore _consents = new();
     private readonly InMemoryUserStore _users;
     private readonly InMemorySessionStore _sessions;
     private readonly RecordingAuditLog _audit = new();
@@ -41,7 +42,7 @@ public class AuthorizationServiceTests
         var authenticator = new UserAuthenticator(
             _users, new FakePasswordHasher(), new InMemoryLoginThrottleStore(), new LoginThrottleOptions(), _audit, _time);
         var sessions = new SessionService(authenticator, _sessions, _audit, _time);
-        _service = new AuthorizationService(_clients, _store, sessions, _hints, _audit, _time);
+        _service = new AuthorizationService(_clients, _store, _consents, sessions, _hints, _audit, _time);
         _spa = AddClient("spa");
         _user = User.Create(Guid.CreateVersion7(), _tenant.Id, "alice@example.com", "hash", Now.AddDays(-1));
         _users.Add(_user);
@@ -895,6 +896,62 @@ public class AuthorizationServiceTests
         Assert.Empty(_store.Codes);
     }
 
+    private void Allow(Client client, params string[] scopes) =>
+        _consents.Consents.Add(Heimdall.Domain.Consents.Consent.Grant(Guid.CreateVersion7(), _tenant.Id, _user.Id, client.Id, scopes, Now));
+
+    [Fact]
+    public async Task Covered_request_gets_a_code_with_no_consent_page()
+    {
+        Allow(AddClient("consent-app", requireConsent: true), "openid", "profile");
+
+        CodeOf(await Authorize(Valid(("client_id", "consent-app")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task Request_with_more_scopes_than_the_consent_shows_the_page()
+    {
+        Allow(AddClient("consent-app", requireConsent: true), "openid");
+
+        Assert.IsType<AuthorizeConsent>(await Authorize(Valid(("client_id", "consent-app")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task Revoked_consent_does_not_cover_a_request()
+    {
+        var client = AddClient("consent-app", requireConsent: true);
+        Allow(client, "openid", "profile");
+        _consents.Consents.Single().Revoke(Now);
+
+        Assert.IsType<AuthorizeConsent>(await Authorize(Valid(("client_id", "consent-app")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task Prompt_consent_asks_again_although_the_consent_covers_the_request()
+    {
+        Allow(AddClient("consent-app", requireConsent: true), "openid", "profile");
+
+        Assert.IsType<AuthorizeConsent>(await Authorize(Valid(("client_id", "consent-app"), ("prompt", "consent")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task Prompt_none_with_a_covered_request_gets_a_code()
+    {
+        Allow(AddClient("consent-app", requireConsent: true), "openid", "profile");
+
+        CodeOf(await Authorize(Valid(("client_id", "consent-app"), ("prompt", "none")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task Prompt_none_with_an_uncovered_request_is_consent_required()
+    {
+        Allow(AddClient("consent-app", requireConsent: true), "openid");
+
+        AssertErrorRedirect(
+            await Authorize(Valid(("client_id", "consent-app"), ("prompt", "none")), SignedIn()),
+            "consent_required",
+            "client requires consent");
+    }
+
     [Fact]
     public async Task Approval_then_resume_issues_the_code()
     {
@@ -1549,5 +1606,95 @@ public class AuthorizationServiceTests
 
         Assert.Equal(SessionChoiceKind.Picker, choice.Kind);
         Assert.Null(choice.Session);
+    }
+
+    [Theory]
+    [InlineData("prompt", "login", null)]
+    [InlineData("max_age", "60", null)]
+    [InlineData("prompt", "login", "Alice")]
+    public async Task The_one_account_that_fits_a_new_sign_in_is_named(string name, string value, string? hint)
+    {
+        var cookie = SignedIn(Now.AddMinutes(-5));
+        (string, string?)[] parameters = hint is null ? [(name, value)] : [(name, value), ("login_hint", _user.Email)];
+
+        Assert.Equal("sid-for-tests-00000000", await NamedFor(Valid(parameters), cookie));
+    }
+
+    [Fact]
+    public async Task A_login_hint_picks_the_account_to_confirm_among_several()
+    {
+        var (cookie, bob) = TwoAccounts();
+
+        Assert.Equal(BobSid, await NamedFor(Valid(("prompt", "login"), ("login_hint", bob.Email)), cookie));
+    }
+
+    [Fact]
+    public async Task No_account_is_named_when_the_request_fits_none_or_several_or_asks_for_no_new_sign_in()
+    {
+        var (cookie, _) = TwoAccounts();
+
+        Assert.Null(await NamedFor(Valid(("prompt", "login")), cookie));
+        Assert.Null(await NamedFor(Valid(("prompt", "login"), ("login_hint", "carol@example.com")), cookie));
+        Assert.Null(await NamedFor(Valid(("prompt", "select_account")), cookie));
+    }
+
+    [Fact]
+    public async Task A_signed_out_account_is_never_named_for_a_new_sign_in()
+    {
+        var cookie = SignedIn();
+        _sessions.Sessions[0].Revoke(Now);
+
+        Assert.Null(await NamedFor(Valid(("prompt", "login")), cookie));
+    }
+
+    [Fact]
+    public async Task A_hinted_user_who_is_not_listed_names_no_other_account()
+    {
+        var bob = AddBob();
+        RegisterHint("bob-token", bob);
+
+        Assert.Null(await NamedFor(Valid(("prompt", "login"), ("id_token_hint", "bob-token")), SignedIn()));
+    }
+
+    [Fact]
+    public async Task A_selection_that_left_the_list_names_no_other_account()
+    {
+        var (cookie, _) = TwoAccounts();
+        var picker = Assert.IsType<AuthorizeSelectAccount>(await Authorize(Valid(("max_age", "60")), cookie));
+        var request = picker.RequestId.ToString();
+        await _service.SelectAsync(Context, request, cookie, BobSid, CancellationToken.None);
+
+        var list = await _service.ListAccountsAsync(Context, request, cookie.Split('.')[0], CancellationToken.None);
+
+        Assert.Null(list.SignInSid);
+    }
+
+    [Fact]
+    public async Task A_sign_in_after_a_selection_is_the_newer_choice()
+    {
+        var bob = AddBob();
+        var alice = SignedIn(Now.AddMinutes(-5));
+        var cookie = alice + "." + SignedIn(Now.AddMinutes(-5), bob, BobSid);
+        var login = Assert.IsType<AuthorizeSelectAccount>(await Authorize(Valid(("max_age", "60")), cookie));
+        var request = login.RequestId.ToString();
+        await _service.SelectAsync(Context, request, cookie, "sid-for-tests-00000000", CancellationToken.None);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        var again = alice + "." + SignedIn(_time.GetUtcNow(), bob, "sid-of-bob-again-00000");
+
+        await Resume(request, again);
+
+        Assert.Equal(bob.Id, CodeUser());
+    }
+
+    private async Task<string?> NamedFor(Dictionary<string, string> parameters, string cookie)
+    {
+        var outcome = await Authorize(parameters, cookie);
+        var requestId = outcome switch
+        {
+            AuthorizeLogin login => login.RequestId,
+            AuthorizeSelectAccount picker => picker.RequestId,
+            _ => throw new InvalidOperationException(outcome.GetType().Name),
+        };
+        return (await _service.ListAccountsAsync(Context, requestId.ToString(), cookie, CancellationToken.None)).SignInSid;
     }
 }

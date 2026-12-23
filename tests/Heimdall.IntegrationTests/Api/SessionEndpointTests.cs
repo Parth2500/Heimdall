@@ -326,8 +326,10 @@ public sealed class SessionEndpointTests
 
         var rows = Rows(accounts);
         Assert.Equal([(Email, "signed_in"), ("bob@example.com", "signed_in")], rows.Select(r => (r.Email, r.State)));
-        Assert.Equal((await SessionsAsync(api, tenant)).Select(s => s.Sid), rows.Select(r => r.Sid));
+        // Both sessions have the same creation time, so the database gives them in no fixed order.
+        Assert.Equal((await SessionsAsync(api, tenant)).Select(s => s.Sid).Order(StringComparer.Ordinal), rows.Select(r => r.Sid).Order(StringComparer.Ordinal));
         Assert.True(accounts.GetProperty("can_add").GetBoolean());
+        Assert.True(accounts.GetProperty("can_register").GetBoolean());
         Assert.False(accounts.TryGetProperty("client_name", out var _));
 
         // The page gets the public sid, never a session ID of the cookie.

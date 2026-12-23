@@ -47,6 +47,15 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
 
     public FakeTimeProvider Time { get; }
 
+    /// <summary>Settings that replace the test defaults. Set them before the first request.</summary>
+    public Dictionary<string, string?> Settings { get; } = [];
+
+    /// <summary>The port in the issuer. A browser test has a real port; the in-memory tests have none.</summary>
+    public int? IssuerPort { get; init; }
+
+    /// <summary>A clock that replaces <see cref="Time"/>. A browser has its own clock, so a browser test uses the real one.</summary>
+    public TimeProvider? Clock { get; init; }
+
     public SigningKeyOptions KeyOptions => Services.GetRequiredService<SigningKeyOptions>();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -66,6 +75,12 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
             ["Heimdall:RateLimits:Authorize:PermitLimit"] = "1000",
             ["Heimdall:RateLimits:ClientFailures:PermitLimit"] = "1000",
             ["Heimdall:RateLimits:ClientIssuance:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:UserInfoSubject:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:ClientIntrospection:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:PublicRevocation:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:ClientRevocation:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:PublicPush:PermitLimit"] = "1000",
+            ["Heimdall:RateLimits:PublicClientUserIssuance:PermitLimit"] = "1000",
 
             // The smallest allowed Argon2id parameters keep the tests fast.
             ["Heimdall:PasswordHashing:MemoryKiB"] = "19456",
@@ -73,14 +88,23 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
             // A small stand-in for the Angular build, so the tests do not need Node.js.
             ["Heimdall:Ui:AccountDirectory"] = AccountFixture.Directory,
         }));
+        builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(Settings));
         builder.ConfigureTestServices(services =>
         {
-            services.AddSingleton<TimeProvider>(Time);
+            services.AddSingleton(Clock ?? Time);
             services.RemoveAll<IKeyMaterialStore>();
             services.AddDevelopmentKeyFile(_postgres.KeyFilePath);
-            services.Configure<IssuerOptions>(options => options.Port = null);
+            services.Configure<IssuerOptions>(options => options.Port = IssuerPort);
+
+            // The tests never call the real breached-password API (D67). A test sets the answer.
+            services.RemoveAll<IBreachedPasswordCheck>();
+            services.AddSingleton(BreachCheck);
+            services.AddSingleton<IBreachedPasswordCheck>(BreachCheck);
         });
     }
+
+    /// <summary>The stand-in for the breached-password check. It says "clean" until a test changes it.</summary>
+    public StubBreachCheck BreachCheck { get; } = new();
 
     public HttpClient ClientFor(string host, string scheme = "https", bool handleCookies = true) =>
         CreateClient(new WebApplicationFactoryClientOptions
@@ -235,4 +259,12 @@ internal static class AccountFixture
     });
 
     public static string Directory => Root.Value;
+}
+
+/// <summary>A breached-password check with a set answer.</summary>
+public sealed class StubBreachCheck : IBreachedPasswordCheck
+{
+    public BreachCheckResult Result { get; set; } = BreachCheckResult.Clean;
+
+    public Task<BreachCheckResult> CheckAsync(string password, CancellationToken cancellationToken) => Task.FromResult(Result);
 }

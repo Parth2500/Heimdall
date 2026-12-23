@@ -15,7 +15,9 @@
     "target": "ES2022",
     "module": "preserve",
     "paths": {
-      "ui-kit": ["./projects/ui-kit/src/public-api.ts"]
+      "ui-kit": ["./projects/ui-kit/src/public-api.ts"],
+      "heimdall-client": ["./projects/client/src/public-api.ts"],
+      "heimdall-client/angular": ["./projects/client/src/angular.ts"]
     }
   },
   "angularCompilerOptions": {
@@ -37,6 +39,9 @@
     },
     {
       "path": "./projects/ui-kit/tsconfig.spec.json"
+    },
+    {
+      "path": "./projects/client/tsconfig.spec.json"
     },
     {
       "path": "./projects/account/tsconfig.app.json"

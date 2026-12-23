@@ -16,8 +16,8 @@ describe('SignedOutPage', () => {
   it('confirms a sign-out that just ran', async () => {
     const root = await render({ logout: 'done' });
 
-    expect(root.querySelector('h1')?.textContent).toBe('You are signed out');
-    expect(text(root)).toContain('The next sign-in asks for your password.');
+    expect(root.querySelector('h1')?.textContent).toBe('Account signed out');
+    expect(text(root)).toContain('To use that account again, enter its password.');
   });
 
   it('says only that no sign-in is in progress without the marker', async () => {

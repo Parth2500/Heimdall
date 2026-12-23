@@ -23,6 +23,10 @@ namespace Heimdall.Application.Tokens;
 /// <param name="Resource">The <c>resource</c> parameter (RFC 8707), or null.</param>
 /// <param name="DpopProof">The DPoP header, or null.</param>
 /// <param name="ClientAssertion">The <c>client_assertion</c> of a <c>private_key_jwt</c> client (D45), or null.</param>
+/// <param name="AdmitUser">
+/// The caller's limit for each user of a public client (#153). The grant asks it before it issues. A refusal rolls back,
+/// so the code or refresh token stays usable. Null: no limit.
+/// </param>
 public sealed record RefreshTokenRequest(
     string? ClientId,
     string? ClientSecret,
@@ -30,7 +34,8 @@ public sealed record RefreshTokenRequest(
     string? Scope,
     string? Resource,
     string? DpopProof = null,
-    string? ClientAssertion = null);
+    string? ClientAssertion = null,
+    Func<Guid, bool>? AdmitUser = null);
 
 /// <summary>
 /// The <c>refresh_token</c> grant at /token, with rotation (threat model, "Refresh flow"). Each use returns a new refresh
@@ -162,6 +167,7 @@ public sealed class RefreshTokenGrant
         // Stryker disable Boolean : the flags are read only after a match, and a match sets both.
         var scopeTooWide = false;
         var userDisabled = false;
+        var refused = false;
         // Stryker restore Boolean
         var transaction = await _tokens.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await using (transaction.ConfigureAwait(false))
@@ -179,7 +185,10 @@ public sealed class RefreshTokenGrant
                 var user = await _users.FindByIdAsync(context.Tenant.Id, family.UserId, cancellationToken).ConfigureAwait(false);
                 scopeTooWide = !family.IsScopeAllowed(scopes);
                 userDisabled = user is not { Status: UserStatus.Active };
-                if (!scopeTooWide && !userDisabled)
+                // Asked last, so only a request that would get tokens takes a permit.
+                refused = !scopeTooWide && !userDisabled && client.Type == ClientType.Public
+                    && request.AdmitUser?.Invoke(family.UserId) == false;
+                if (!scopeTooWide && !userDisabled && !refused)
                 {
                     response = await RotateAsync(context, client, used, family, scopes, audience, keyThumbprint, now, cancellationToken).ConfigureAwait(false);
                     await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -204,6 +213,12 @@ public sealed class RefreshTokenGrant
         {
             // The token was not used: the transaction rolled back, so the client can retry with a valid scope.
             return Result.Failure<TokenResponse>(OAuthError.InvalidScope("scope wider than the original grant"));
+        }
+
+        if (refused)
+        {
+            // The transaction rolled back, so the refresh token is unused. A retry later is not reuse.
+            return Result.Failure<TokenResponse>(OAuthError.RateLimited("user issuance limit"));
         }
 
         await WriteAuditAsync(

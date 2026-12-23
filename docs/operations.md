@@ -55,6 +55,12 @@ The server never applies migrations. For each release:
 
 During a rolling update, the old servers run against the new schema for a short time. Write each migration so that the previous server version still works with it. Add a column or a table in one release. Remove the old one in a later release.
 
+CI checks the migrations on each pull request:
+
+- `MigrationTests` fails when the model has a change with no migration.
+- The integration tests apply every migration to an empty database. `RowLevelSecurityTests` then checks each tenant-owned table.
+- The `rolling-update` job runs the integration tests of the base branch against the new migrations (`tools/ci/rolling-update.sh <base commit>`). It covers only what those tests use. It does not cover data that an existing database already holds.
+
 A new tenant-owned table needs the grants and the row-level security policies in its migration. A test (`RowLevelSecurityTests`) fails the build when a tenant-owned table has no policy.
 
 ## Signing keys
@@ -84,15 +90,16 @@ Use this procedure only when a private key is stolen or exposed.
 
 ## Background jobs
 
-Every server runs the three jobs. They are safe to run on many servers at the same time.
+Every server runs the four jobs. They are safe to run on many servers at the same time.
 
 | Job | What it does | How servers share the work |
 |---|---|---|
 | `SigningKeyJob` | Creates, activates, and retires signing keys. | One pending key for each tenant, and `status` is a concurrency token. |
 | `PurgeJob` | Deletes expired and ended rows in batches: codes, token families with their refresh tokens, sessions, stored requests, DPoP proofs, client assertions, throttle rows, back-channel logout rows. | `FOR UPDATE SKIP LOCKED`: two servers never wait for the same rows. |
 | `BackchannelLogoutJob` | Sends the signed `logout_token` to each client after a sign-out (D35). | A server takes rows with a lease. A crashed server's rows come back after the lease. |
+| `EmailJob` | Sends the emails of the outbox: sign-up codes, reset codes, and security notices (D60). | A server takes rows with a lease. A crashed server's rows come back after the lease. |
 
-`Heimdall:Jobs:Enabled = false` stops all three loops. Use it only for a test host or for a server that must not change keys.
+`Heimdall:Jobs:Enabled = false` stops all four loops. Use it only for a test host or for a server that must not change keys.
 
 ## Health, telemetry, and proxies
 
@@ -166,10 +173,19 @@ Each entry has `PermitLimit` and `Window` (1 minute by default). The counters ar
 
 | Key | Default `PermitLimit` | Counts |
 |---|---|---|
-| `Login` | 5 | Sign-in attempts for each IP. |
+| `Login` | 5 | Sign-in attempts for each IP. A request that the CSRF checks refuse does not count. |
+| `Passkey` | 20 | Passkey requests for each IP that check no sign-in: the start of a sign-in, and each change of passkeys. The check of a passkey sign-in counts in `Login`. |
 | `Authorize` | 120 | `/authorize` requests for each IP. |
+| `UserInfo` | 600 | `/userinfo` requests for each IP. |
+| `UserInfoSubject` | 120 | `/userinfo` reads for each user of a client, for a token that passed its checks. |
+| `PublicClientUserIssuance` | 30 | Token issuances of a public client for each user. |
+| `ClientIntrospection` | 600 | Successful `/introspect` calls for each client. |
+| `PublicRevocation` | 60 | `/revoke` requests of public clients for each IP. |
+| `ClientRevocation` | 300 | Successful `/revoke` calls for each confidential client. |
+| `PublicPush` | 60 | `/par` requests of public clients for each IP. |
+| `Challenge` | 10 per hour | Sign-ups that one IP starts. Each can send an email (D61). |
 | `ClientFailures` | 60 | Failed `/token` and `/revoke` requests for each IP. |
-| `ClientIssuance` | 300 | Successful token issuances for each client. |
+| `ClientIssuance` | 300 | Successful token issuances for each confidential client. |
 
 ### `Heimdall:Purge`
 
@@ -181,6 +197,8 @@ Each entry has `PermitLimit` and `Window` (1 minute by default). The counters ar
 | `CodeRetention` | 24 hours | How long an expired code with no family stays. |
 | `SessionRetention` | 7 days | How long an ended session stays, for an investigation. |
 | `BackchannelLogoutRetention` | 1 day | The longest time that a back-channel logout row may stay. |
+| `EmailRetention` | 1 day | The longest time that an unsent email may stay in the outbox. |
+| `ChallengeRetention` | 24 hours | How long an email challenge stays after it expires. The mail limits count it. |
 
 ### `Heimdall:BackchannelLogout`
 
@@ -192,6 +210,43 @@ Each entry has `PermitLimit` and `Window` (1 minute by default). The counters ar
 | `FirstRetryDelay` | 30 seconds | The wait before the first retry. Each later wait is twice as long. |
 | `BatchSize` | 16 | The most rows that one pass sends at the same time. |
 | `BlockPrivateAddresses` | `true` | Refuse loopback, private, and link-local addresses (D35). Development sets it to `false`. |
+
+### `Heimdall:Registration`
+| Key | Default | Meaning |
+|---|---|---|
+| `CodeKey` | none | Base64 key of at least 32 bytes for the sign-up code HMAC (D58). Keep it in a secret store, never in the database. Without it, sign-up answers `503` and the server logs a warning. Development makes a random key at each start. A new key ends the codes in progress, which live 10 minutes. |
+
+To close sign-up for a tenant, set `registration_open = false` on its row.
+
+### `Heimdall:BreachCheck`
+| Key | Default | Meaning |
+|---|---|---|
+| `Enabled` | true | False turns the breached-password check off. `appsettings.Development.json` sets it to false. |
+| `Address` | `https://api.pwnedpasswords.com/range/` | The range API (D67). It must use https and end with a slash. |
+| `Timeout` | 3 seconds | The time limit of one call. |
+
+The check runs at sign-up and at password reset, never at sign-in. It sends 5 characters of a SHA-1 hash and asks for padding. Heimdall never sends the password. If the API fails or times out, the password step answers `503` and the user tries again. The server logs a warning. Allow outbound HTTPS to the API host in production.
+
+### `Heimdall:Email`
+
+Heimdall sends email through the outbox and `EmailJob` (D60). Set `Smtp:Host` before you turn on sign-up. Without a host, outside Development, a send fails, logs the failure, and retries until the row is dropped. The server still runs. Put `Smtp:Password` in a secret store, never in a file of the repository.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `FromAddress` | `no-reply@localhost` | The sender address. Use an address of a domain with SPF, DKIM, and DMARC set up, or mailboxes will reject the email. |
+| `FromName` | `Heimdall` | The sender name. |
+| `Smtp:Host` | empty | The SMTP server. In Development, an empty host means that Heimdall writes each email to a file. |
+| `Smtp:Port` | 587 | The port. |
+| `Smtp:StartTls` | `true` | `true`: start TLS on the port (587). `false`: TLS from the first byte (465). Heimdall never sends mail in plain text. |
+| `Smtp:Username`, `Smtp:Password` | empty | Credentials. An empty user name means no login. |
+| `SinkDirectory` | `.local/mail` | Development only. One `.eml` file for each email. A file holds the code, so never use the sink outside Development. |
+| `Interval` | 5 seconds | How often the job looks for due rows. |
+| `Timeout` | 30 seconds | The time limit of one send. |
+| `MaxRetries` | 5 | Retries after the first send. After the last failure, the row is dropped. |
+| `FirstRetryDelay` | 30 seconds | The wait before the first retry. Each later wait is twice as long. |
+| `BatchSize` | 16 | The most rows that one pass sends. |
+
+The metric `heimdall.email.deliveries` counts sends by outcome (`sent`, `failed`, `dropped`). The log names the row and the template, never the address or the code. A row can hold a code, so the outbox values are encrypted. Servers must share one Data Protection key ring (#68), or a server drops the rows of another.
 
 ### `Heimdall:ForwardedHeaders`
 

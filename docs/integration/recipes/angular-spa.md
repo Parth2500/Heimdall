@@ -2,6 +2,8 @@
 
 [Documentation home](../../documentation.md)
 
+The demo SPA used this setup until 2026-12-16. It now uses [the Heimdall client library](angular-library.md).
+
 This recipe connects an Angular app to Heimdall as a public client. It uses [`angular-auth-oidc-client`](https://github.com/damienbod/angular-auth-oidc-client), a certified OpenID Connect library. The Heimdall demo SPA (`ui/projects/demo`) uses this setup and signs in end to end.
 
 ## Registration
@@ -134,7 +136,7 @@ export class SplitSecurityStorage implements AbstractSecurityStorage {
 }
 ```
 
-The list is an allowlist. A new key in a later library version stays in memory by default. The demo SPA has the full version with tests in `ui/projects/demo/src/app/auth/split-storage.ts`.
+The list is an allowlist. A new key in a later library version stays in memory by default.
 
 With tokens in memory, each browser tab has its own sign-in and its own refresh token family. Two tabs never send the same refresh token, so the false reuse problem in [Refresh tokens](../refresh-tokens.md#avoid-false-reuse) does not happen.
 
@@ -199,7 +201,7 @@ export class AuthActions {
 
 Memory is empty after a reload, so the app has no tokens. Send the user to `/authorize` again. If the Heimdall session is still valid, Heimdall returns a new code with no login page, and the user sees only a short redirect.
 
-The demo SPA keeps a flag in `sessionStorage` that means "the user was signed in". The flag holds no token. On start, if the flag is set and the app has no tokens, the app calls `authorize()` at once. See `ui/projects/demo/src/app/auth/demo-session.ts`.
+An app can keep a flag in `sessionStorage` that means "the user was signed in". The flag holds no token. On start, if the flag is set and the app has no tokens, the app calls `authorize()` at once. See `ui/projects/demo/src/app/auth/demo-session.ts`.
 
 ## Call your API
 
@@ -209,7 +211,7 @@ Send the access token in the `Authorization: Bearer` header. The library's inter
 
 ## Bind the tokens with DPoP
 
-`angular-auth-oidc-client` has no DPoP support. The demo SPA adds it in about 150 lines, in `ui/projects/demo/src/app/auth/dpop.ts`:
+`angular-auth-oidc-client` has no DPoP support. To add it:
 
 1. Create an ECDSA P-256 key pair with Web Crypto, with `extractable: false`. Keep it in IndexedDB, so it survives the redirect to `/authorize`. Script can sign with a non-extractable key, but cannot read it.
 2. Before `authorize()`, compute the key's RFC 7638 thumbprint and pass it: `authorize(undefined, { customParams: { dpop_jkt } })`.
@@ -221,4 +223,4 @@ See [DPoP](../dpop.md) for the proof rules.
 ## Known gaps
 
 - We have not confirmed that `angular-auth-oidc-client` checks the `iss` parameter in the authorization response (RFC 9207). If your app trusts more than one identity provider, check `iss` yourself before `checkAuth`.
-- `email_verified` is always `false`. Do not treat the email address as verified.
+- `email_verified` is `false` for a user that an operator made. Do not treat such an address as verified.

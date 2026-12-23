@@ -30,6 +30,7 @@ The document has no C# code. The entities and the migrations are written by hand
 | `access_token_seconds` | int | Tenant default for clients. |
 | `refresh_idle_seconds` | int | |
 | `refresh_absolute_seconds` | int | |
+| `registration_open` | bool | Default true. When false, sign-up answers `registration_closed` (D63). |
 | `created_at` | timestamptz | |
 
 ### `users`
@@ -40,6 +41,8 @@ The document has no C# code. The entities and the migrations are written by hand
 | `email` | text | As the user typed it. |
 | `email_normalized` | text | Lowercase. **Unique with `tenant_id`.** |
 | `password_hash` | text | Argon2id with parameters in the string. Check: starts with `$argon2id$`, so a plain password or another algorithm cannot be stored. |
+| `name` | text, null | At most 100 characters. Set at sign-up. Released with the `profile` scope. |
+| `email_verified_at` | timestamptz, null | Set when the user enters the right code at sign-up (D62). Null for a user that an operator made. |
 | `status` | text | `active`, `disabled`. |
 | `created_at`, `password_changed_at` | timestamptz | `password_changed_at` ends older sessions. |
 
@@ -75,6 +78,14 @@ One `INSERT ... ON CONFLICT DO NOTHING` statement records a proof. One affected 
 
 One `INSERT ... ON CONFLICT DO NOTHING` statement records an assertion, as for `dpop_proofs`. The hash includes the client's primary key, so one client cannot use up another client's `jti`. Row-level security applies, as for the other tenant-owned tables.
 
+### `passkeys`
+
+One row for each WebAuthn credential (D79): tenant, user, `credential_id` (unique in the tenant), `public_key`, `sign_count`, `aaguid`, `name`, the backup flags, `created_at`, `last_used_at`. A sign-in updates the counter with one statement that also checks it (D87).
+
+### `webauthn_challenges`
+
+One row for each challenge that waits for an answer (D84): `id_hash` (primary key), tenant, `purpose`, `challenge` (32 bytes), `session_hash` (registration only), `expires_at`. One `DELETE ... RETURNING` takes a challenge. The purge job deletes expired rows.
+
 ### `clients`
 | Column | Type | Note |
 |---|---|---|
@@ -87,7 +98,7 @@ One `INSERT ... ON CONFLICT DO NOTHING` statement records an assertion, as for `
 | `jwks` | text, null | D46. The public keys of a `private_key_jwt` client, as a JWK Set of at most 16384 characters. Check: set exactly when the method is `private_key_jwt`. The Domain refuses a private key member. |
 | `allowed_grant_types` | text[] | Check: not empty, only known values, and `client_credentials` only for `confidential`. A client can refresh when this list has `refresh_token`. There is no separate flag. |
 | `allowed_scopes` | text[] | |
-| `redirect_uris` | text[] | Stored exactly. Matching is by exact string, in the application, after the client is loaded. The Domain removes duplicates. |
+| `redirect_uris` | text[] | Stored exactly. Matching is by exact string (except D78), in the application, after the client is loaded. The Domain removes duplicates. |
 | `allowed_audiences` | text[] | D22. Absolute URIs, https except loopback, no query or fragment. Check: not empty when `allowed_grant_types` has `client_credentials`. |
 | `post_logout_redirect_uris` | text[] | D32. The redirect URI rules apply. Matching is by exact string. Empty means that Heimdall never redirects after a sign-out of this client. |
 | `backchannel_logout_uri` | text, null | D34, D35. The redirect URI rules apply. Null means that the client gets no back-channel logout. |
@@ -149,6 +160,7 @@ Heimdall deletes the row in the same transaction that inserts the code. If two r
 | `scope` | text | The approved scope. |
 | `code_challenge` | text | |
 | `nonce`, `auth_time` | | For the ID token. |
+| `method` | text | `password` or `passkey`, from the session (D89). The ID token reports it as `amr`. |
 | `family_id` | uuid, null | Set at redemption. This is the link from a code to its family. Foreign key with `ON DELETE SET NULL`, added with the `token_families` table. |
 | `created_at`, `expires_at` | timestamptz | `expires_at` is `created_at` plus 5 minutes. |
 | `redeemed_at` | timestamptz, null | |
@@ -171,7 +183,7 @@ The family is its own table. Reasons:
 | `absolute_expires_at` | timestamptz | Fixed at creation. Rotation does not change it. |
 | `idle_expires_at` | timestamptz | Moves forward at each rotation. It never passes `absolute_expires_at`. |
 | `revoked_at` | timestamptz, null | |
-| `revoked_reason` | text, null | `reuse_detected`, `user_logout`, `admin`, `user_disabled`, `consent_removed`. |
+| `revoked_reason` | text, null | `reuse_detected`, `user_logout`, `admin`, `user_disabled`, `consent_removed`, `password_reset`. |
 | `dpop_key_thumbprint` | text, null | The DPoP key of a public client's family (D24). When set, each rotation needs a proof from this key. Check: null or 43 characters. |
 | `sid` | char(22), null | The `sid` of the session that signed the user in (D29). A sign-out revokes every family with this value (D33). Index `(tenant_id, sid)` where not null. No foreign key, because the purge job deletes the session first. |
 
@@ -197,6 +209,7 @@ A token is valid when `used_at IS NULL` and its family is not revoked or expired
 | `tenant_id`, `user_id` | uuid | |
 | `created_at`, `last_seen_at` | timestamptz | |
 | `auth_time` | timestamptz | For `max_age`. |
+| `method` | text | The method of the latest sign-in: `password` (default) or `passkey` (D89). |
 | `absolute_expires_at` | timestamptz | |
 | `revoked_at` | timestamptz, null | |
 
@@ -215,14 +228,46 @@ The outbox of back-channel logouts (D34, D35). The sign-out transaction inserts 
 | `attempts` | integer | The deliveries that a job started. Check: not negative. |
 | `next_attempt_at` | timestamptz | When the next delivery may start. A job that takes a row moves it forward, as a lease. |
 
+### `email_challenges`
+One sign-up or password reset in progress (D57 to D61). The row holds no code and no cookie secret.
+
+| Column | Type | Note |
+|---|---|---|
+| `id` | uuid PK | |
+| `tenant_id` | uuid | Row-level security applies. |
+| `purpose` | varchar(16) | Check: `sign_up` or `reset`. |
+| `email_normalized` | text | The address that receives the code. |
+| `name` | text, null | The name for the new user. Sign-up only. |
+| `code_hmac` | bytea | 32 bytes: HMAC-SHA256 over the tenant, the challenge, and the code. The key is outside the database (D58). |
+| `cookie_hash` | bytea | SHA-256 of the challenge cookie secret. **Unique with `tenant_id`.** |
+| `request_id` | uuid | The stored authorization request that the flow returns to (D64). |
+| `attempts` | int | Check: 0 to 5. |
+| `created_at`, `expires_at`, `verified_at` | timestamptz | A challenge lasts 10 minutes. A verified challenge gets 10 more minutes for the password step. |
+
+### `email_outbox`
+The outbox of emails (D60). A request that needs an email inserts one row in its own transaction. The delivery job deletes the row after a success, or after the last retry. It has row-level security like the other tenant tables.
+
+| Column | Type | Note |
+|---|---|---|
+| `id` | uuid PK | |
+| `tenant_id` | uuid | Foreign key to `tenants`. |
+| `recipient` | varchar(254) | The address, as the user typed it. |
+| `template` | integer | The email template. Check: 1 to 7. |
+| `protected_values` | text | The template values as JSON, encrypted with Data Protection. They can hold a code (D58). |
+| `created_at` | timestamptz | The purge job removes a row that is older than one day. |
+| `attempts` | integer | The sends that a job started. Check: not negative. |
+| `next_attempt_at` | timestamptz | When the next send may start. A job that takes a row moves it forward, as a lease. |
+
 ### `consents`
 | Column | Type | Note |
 |---|---|---|
 | `id` | uuid PK | |
-| `tenant_id`, `user_id`, `client_pk` | uuid | **Unique together.** |
-| `scope` | text | |
-| `granted_at` | timestamptz | |
+| `tenant_id`, `user_id`, `client_pk` | uuid | **Unique together** (D68). The `/authorize` lookup uses this index. Foreign keys to `tenants`, `users`, and `clients`. Row-level security applies. |
+| `scopes` | text[] | Check: at least one scope. The scopes that the user allowed. |
+| `granted_at` | timestamptz | The last approval. |
 | `revoked_at` | timestamptz, null | A revoked consent is kept as evidence (repudiation). |
+
+The migration `AddConsents` copies one consent for each user and client with an active family of a client that has `require_consent` (D72). The scopes are the union of the scopes of those families, and `granted_at` is the oldest family start. A second run changes nothing.
 
 ### `signing_keys`
 D19: each tenant has its own keys.
@@ -324,6 +369,19 @@ WHERE  tenant_id = @tenant AND id_hash = @old_hash AND revoked_at IS NULL;
 ```
 One row means success. The old session ID stops working at once, and the `sid` stays. Zero rows means that a sign-out ended the session first. Then the sign-in starts a new session with a new `sid`.
 
+**Remove a consent** (D71, `EfConsentStore.RevokeAsync`). Three statements in one transaction:
+
+```sql
+UPDATE consents SET revoked_at = :now
+WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND revoked_at IS NULL;   -- 0 rows: stop, change nothing
+DELETE FROM authorization_codes
+WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND family_id IS NULL;
+UPDATE token_families SET revoked_at = :now, revoked_reason = 'consent_removed'
+WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND revoked_at IS NULL;
+```
+
+The first statement is the lock. A second removal at the same time waits on the row, then matches no row and stops. A family that a reuse or a sign-out revoked keeps its reason. The delete comes before the family update on purpose. A redemption that runs at the same time holds its code row, so the delete waits. Then the delete skips that code, and the family update sees and revokes the new family. A redemption that starts later finds no code. The delete removes only unredeemed codes, because a family points to a redeemed code. One gap stays: an `/authorize` request that read the consent before the revocation can still insert a code after it (milliseconds). The session of the browser and the families of other clients do not change.
+
 **End a session** (`/oauth/v1/logout`, `/session/v1/logout`, D33). Three statements in one transaction:
 ```sql
 UPDATE sessions SET revoked_at = @now
@@ -355,6 +413,29 @@ RETURNING *;
 ```
 The attempt counts before the call. The lease (4 call time limits) keeps the row away from other servers during the call. After a success, the pass deletes the row. After a failure, it sets `next_attempt_at` to `@now + 30 s × 2^(attempts − 1)`. After the fifth retry fails, it deletes the row and writes the audit event `backchannel_logout.dropped`. A server that stops during a call leaves the row, and the lease brings it back. So a client can get two logout tokens for one sign-out. Each has its own `jti` and names the same session.
 
+**Reset a password** (`EfPasswordResetStore`, D65). Five statements in one transaction. The first is the guard: a missing or disabled user matches no row, and the rest does not run.
+```sql
+UPDATE users SET password_hash = @hash, password_changed_at = @now
+WHERE  tenant_id = @tenant AND id = @user AND status = 'active';
+
+UPDATE sessions SET revoked_at = @now
+WHERE  tenant_id = @tenant AND user_id = @user AND revoked_at IS NULL;
+
+DELETE FROM passkeys WHERE tenant_id = @tenant AND user_id = @user;  -- D88
+
+UPDATE token_families SET revoked_at = @now, revoked_reason = 'password_reset'
+WHERE  tenant_id = @tenant AND user_id = @user AND revoked_at IS NULL;
+
+INSERT INTO backchannel_logouts (...)  -- as in "End a session", for every sid of the user
+```
+The service starts the new session after the commit. The new session is newer than `password_changed_at`, so it stays valid.
+
+**Add a passkey** (`EfPasskeyStore.TrySaveAsync`, D88). One transaction locks the live session row with `FOR SHARE`, then inserts the passkey and the email. A password reset updates that row first. So the reset waits and then removes the passkey, or the insert finds no live session.
+
+**Check a sign-up code** (`EfEmailChallengeStore.TakeAttemptAsync`, D57). One statement adds an attempt, only when the challenge has fewer than 5 attempts, has not expired, and is not verified. It returns the row. Parallel guesses cannot pass the limit. The service then compares the HMAC in constant time. `MarkVerifiedAsync` sets `verified_at` once. `DeleteAsync` ends the challenge before the user row is made, so one challenge creates one account.
+
+**Send an email** (`EmailDelivery`, D60). A pass takes the due rows with the same statement as the back-channel logout pass, on `email_outbox`. The lease is one send time limit for each row of a full batch plus one. The pass sends the rows one after another. After a success, it deletes the row. After a failure, it sets `next_attempt_at` to `@now + 30 s × 2^(attempts − 1)`. After the fifth retry fails, it deletes the row. It deletes at once a row whose values do not open, because no later try can work. A server that stops during a send leaves the row, and the lease brings it back, so a person can get one email twice.
+
 The first statement of "End a session" is the lock. When two sign-outs of one session run together, the second waits on the row, then matches no row. Then it stops, so it revokes nothing and queues nothing twice. The insert also includes families that a reuse revoked earlier, because their client can still hold a session of its own. A redeemed code always has a family, so the insert needs no read of `authorization_codes`.
 
 ## Indexes
@@ -376,7 +457,7 @@ The first statement of "End a session" is the lock. When two sign-outs of one se
 | Rule | Database | Application |
 |---|---|---|
 | A code redeems only once | Unique hash and the conditional `UPDATE` | Handles the zero-row result. |
-| Tenant isolation | Composite foreign keys. Row-level security is planned (see below). | EF Core global query filter. With no tenant set, no rows match. |
+| Tenant isolation | Composite foreign keys. Row-level security (see below). | EF Core global query filter. With no tenant set, no rows match. |
 | Public clients cannot use `client_credentials` | `CHECK` | Domain rule in `Client.Create` |
 | A `client_credentials` client has an audience | `CHECK` | Domain rule in `Client.Create` (D22) |
 | A secret belongs to a client of the same tenant | Composite foreign key `(tenant_id, client_pk)` | |
@@ -385,7 +466,7 @@ The first statement of "End a session" is the lock. When two sign-outs of one se
 | At most two valid secrets for a client | | Admin use case |
 | One `active` signing key for each tenant | Partial unique index on `(tenant_id) WHERE status = 'active'` | Key rotation use case |
 | One `pending` signing key for each tenant | Partial unique index `ux_signing_keys_one_pending` on `(tenant_id) WHERE status = 'pending'` | Two servers cannot both create the next key |
-| Audit events cannot change | Role rights (planned) | No update or delete code path |
+| Audit events cannot change | Role rights: the application role can only insert and select | No update or delete code path |
 | PKCE `S256`, `RS256` only (D17) | No column for the method. `algorithm` is `NOT NULL` with `CHECK (algorithm = 'RS256')`. `NOT NULL` matters, because a `CHECK` passes on `NULL`. | |
 
 The platform limits (minimum and maximum for each setting) live in configuration and are checked by the application. The database `CHECK` constraints hold only the outer bounds. They are the last defense if the application has a bug. They are wide on purpose, so a change in the limits does not need a migration.
@@ -394,7 +475,7 @@ The platform limits (minimum and maximum for each setting) live in configuration
 
 The first migration (`InitialCreate`) creates `tenants`, `clients`, `client_secrets`, `signing_keys`, and `audit_events`, with the constraints and indexes above. Integration tests in `tests/Heimdall.IntegrationTests` check the constraints against PostgreSQL with raw SQL.
 
-Later migrations add `users`, `sessions`, `authorization_requests`, `authorization_codes`, `token_families`, and `refresh_tokens`. Later migrations also add the consent decision columns and the purge indexes. Not built yet: `consents`, row-level security, and the role rights on `audit_events`.
+Later migrations add the other tables of this document, the consent decision columns, the purge indexes, row-level security, and the role rights on `audit_events`.
 
 ## Row-level security (D20)
 
@@ -444,6 +525,8 @@ Indexes for the job: `token_families (idle_expires_at)`, `token_families (revoke
 | `dpop_proofs` | `expires_at` has passed | None. After that time the proof fails the `iat` check anyway. |
 | `client_assertions` | `expires_at` has passed | None. After that time the assertion fails the `exp` check anyway. |
 | `backchannel_logouts` | `created_at` is more than one day ago | The delivery job deletes each row within an hour. This rule removes the rows of a server where the job did not run. |
+| `email_challenges` | `expires_at` is more than one day ago | The mail limits of one address count the challenges of the last day (D61). |
+| `email_outbox` | `created_at` is more than one day ago | The delivery job deletes each row after its last retry, within an hour. A code in an unsent row works for 10 minutes only, so an older row is of no use. This rule removes the rows of a server where the job did not run. |
 | `sessions` | `absolute_expires_at` or `revoked_at` is more than 7 days ago | A session that ended by its idle timeout stays until this time. The idle timeout is a tenant setting, so this rule keeps the statement on one table. |
 
 Order: delete families first, then codes. `authorization_codes.family_id` has `ON DELETE SET NULL`, so a code survives its family for the 24-hour delay. `token_families.source_code_id` is a plain column with no foreign key. It is an audit reference only. This avoids a circular foreign key between the two tables.

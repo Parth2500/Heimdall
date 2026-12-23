@@ -238,10 +238,13 @@ public sealed class Client
     }
 
     /// <summary>
-    /// Compares by exact string match. No normalization, no wildcards, no prefix match (RFC 9700).
+    /// Compares by exact string match. No normalization, no wildcards, no prefix match (RFC 9700). One exception (D78):
+    /// a public client's loopback URI that is registered without a port matches any port.
     /// </summary>
     public bool IsRedirectUriAllowed(string? redirectUri) =>
-        redirectUri is not null && _redirectUris.Contains(redirectUri, StringComparer.Ordinal);
+        redirectUri is not null
+        && (_redirectUris.Contains(redirectUri, StringComparer.Ordinal)
+            || (Type == ClientType.Public && _redirectUris.Any(registered => RedirectUriRules.MatchesAnyLoopbackPort(registered, redirectUri))));
 
     /// <summary>
     /// D37: the client may see an access token at introspection when the token's audience is one that it serves, or the
@@ -249,6 +252,25 @@ public sealed class Client
     /// </summary>
     public bool MayIntrospect(string tokenAudience, string tokenClientId) =>
         _resourceAudiences.Contains(tokenAudience, StringComparer.Ordinal) || string.Equals(ClientId, tokenClientId, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Sets the scopes that the client may ask for and the audiences of its tokens (D22). The development seed uses it
+    /// for a client that an older seed registered.
+    /// </summary>
+    public void UpdateAccess(IEnumerable<string> scopes, IEnumerable<string> audiences)
+    {
+        ArgumentNullException.ThrowIfNull(scopes);
+        ArgumentNullException.ThrowIfNull(audiences);
+
+        var values = audiences.Select(AudienceRules.Validate).Distinct(StringComparer.Ordinal).ToList();
+        if (_allowedGrantTypes.Contains(GrantType.ClientCredentials) && values.Count == 0)
+        {
+            throw new DomainException("A client with the client_credentials grant needs at least one audience.");
+        }
+
+        _allowedScopes = ScopeRules.Normalize(scopes);
+        _allowedAudiences = values;
+    }
 
     /// <summary>
     /// Sets the audiences that the client serves (D37). Only a confidential client can have them, because only it can

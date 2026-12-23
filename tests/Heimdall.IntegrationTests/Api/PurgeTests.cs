@@ -166,6 +166,32 @@ public sealed class PurgeTests
     }
 
     [DockerFact]
+    public async Task Unsent_emails_are_deleted_after_their_retention()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var fixture = await SetUpAsync(api);
+        var now = api.Time.GetUtcNow();
+        EmailOutboxRecord Row(DateTimeOffset created) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = fixture.TenantId,
+            Recipient = "alice@example.com",
+            Template = 1,
+            ProtectedValues = "protected",
+            CreatedAt = created,
+            NextAttemptAt = created,
+        };
+        var old = Row(now - TimeSpan.FromDays(2));
+        var recent = Row(now - TimeSpan.FromHours(1));
+        await SaveAsync(fixture, db => db.EmailOutbox.AddRange(old, recent));
+
+        var result = await PurgeAsync(fixture);
+
+        Assert.True(result.EmailOutbox >= 1);
+        Assert.Equal([recent.Id], await ReadAsync(fixture, db => db.EmailOutbox.Select(r => r.Id).ToListAsync()));
+    }
+
+    [DockerFact]
     public async Task A_pass_repeats_small_batches_until_nothing_is_left()
     {
         await using var api = new HeimdallApiFactory(_postgres);
@@ -188,5 +214,23 @@ public sealed class PurgeTests
     {
         Assert.Empty(new PurgeOptions().Validate());
         Assert.Equal(2, new PurgeOptions { FamilyRetention = TimeSpan.Zero, BatchSize = 0 }.Validate().Count);
+    }
+
+    [DockerFact]
+    public async Task An_expired_passkey_challenge_is_deleted()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var fixture = await SetUpAsync(api);
+        var now = api.Time.GetUtcNow();
+        var old = TokenHash.Compute("old-" + Guid.NewGuid());
+        var live = TokenHash.Compute("live-" + Guid.NewGuid());
+        WebAuthnChallenge At(TokenHash id, DateTimeOffset start) =>
+            WebAuthnChallenge.Start(id, fixture.TenantId, WebAuthnPurpose.SignIn, new byte[32], null, start);
+        await SaveAsync(fixture, db => db.WebAuthnChallenges.AddRange(At(old, now.AddHours(-1)), At(live, now)));
+
+        await PurgeAsync(fixture);
+
+        var left = await ReadAsync(fixture, db => db.WebAuthnChallenges.Select(c => c.IdHash).ToListAsync());
+        Assert.Equal([live], left);
     }
 }

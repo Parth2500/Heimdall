@@ -49,14 +49,14 @@ Returns the discovery document (OpenID Connect Discovery 1.0). It lists only wha
   "introspection_endpoint_auth_signing_alg_values_supported": ["RS256", "PS256", "ES256"],
   "pushed_authorization_request_endpoint": "https://acme.example.com/oauth/v1/par",
   "require_pushed_authorization_requests": false,
-  "scopes_supported": ["openid", "email", "offline_access"],
-  "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "sid", "email", "email_verified"]
+  "scopes_supported": ["openid", "profile", "email", "offline_access"],
+  "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "amr", "nonce", "sid", "name", "email", "email_verified"]
 }
 ```
 
 - Caching: `Cache-Control: public, max-age=600` by default, and a strong `ETag`. Send `If-None-Match` to get `304`.
 - CORS: every origin may read it.
-- `scopes_supported` and `claims_supported` list only what Heimdall itself knows: `openid`, `email`, `offline_access`, and the claims of its tokens and `/userinfo`. Your registration lists your own API scopes.
+- `scopes_supported` and `claims_supported` list only what Heimdall itself knows: `openid`, `profile`, `email`, `offline_access`, and the claims of its tokens and `/userinfo`. Your registration lists your own API scopes.
 
 ## `GET /.well-known/jwks.json`
 
@@ -74,7 +74,7 @@ Starts the authorization code flow. The browser calls it, not your server.
 |---|---|---|
 | `response_type` | Yes | `code` only. |
 | `client_id` | Yes | |
-| `redirect_uri` | If more than one is registered | Exact match. |
+| `redirect_uri` | If more than one is registered | Exact match. A native app with a loopback URI always sends it, see [redirect URI rules](register-a-client.md#redirect-uri-rules). |
 | `scope` | Yes | At least one scope. Each one must be registered for the client. |
 | `code_challenge` | Yes | `BASE64URL(SHA256(code_verifier))`. |
 | `code_challenge_method` | Yes | `S256` only. |
@@ -171,15 +171,17 @@ Returns the user's claims (OpenID Connect Core, section 5.3).
 ```json
 {
   "sub": "0199f0a2-7c1e-7b3a-9d2f-5e8a1c4b6d70",
+  "name": "Alice Example",
   "email": "alice@example.com",
-  "email_verified": false
+  "email_verified": true
 }
 ```
 
 | Claim | Released by |
 |---|---|
 | `sub` | `openid`. Always present. It equals `sub` in the ID token. |
-| `email`, `email_verified` | `email`. `email_verified` is always `false` at this time. |
+| `name` | `profile`. Present when the user gave a name at sign-up. |
+| `email`, `email_verified` | `email`. `email_verified` is true when the user entered a code that Heimdall sent to the address at sign-up. A user that an operator made has `false`. |
 
 Heimdall reads the user on each call. A disabled user gets `401` `invalid_token`, even with an unexpired token.
 

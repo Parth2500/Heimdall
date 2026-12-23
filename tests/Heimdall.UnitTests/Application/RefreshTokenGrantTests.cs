@@ -189,6 +189,56 @@ public class RefreshTokenGrantTests
         Assert.Null(_first.UsedAt);
     }
 
+    private Task<Result<TokenResponse>> RefreshWithLimit(Func<Guid, bool> admit, string clientId = "spa", string? secret = null, string token = Token, string? scope = null) =>
+        _grant.HandleAsync(Context, new RefreshTokenRequest(clientId, secret, token, scope, null, AdmitUser: admit), CancellationToken.None);
+
+    [Fact]
+    public async Task Refused_user_of_a_public_client_gets_no_tokens_and_keeps_the_refresh_token()
+    {
+        Guid? asked = null;
+
+        var result = await RefreshWithLimit(id =>
+        {
+            asked = id;
+            return false;
+        });
+
+        Assert.Equal(OAuthError.RateLimitedCode, result.Error!.Code);
+        Assert.Equal(_user.Id, asked);
+        Assert.Empty(_signer.Signed);
+        Assert.DoesNotContain(_audit.Events, e => e.Type == AuditEventTypes.RefreshRotated);
+        Assert.True((await Refresh()).IsSuccess);
+        Assert.Empty(_alerts.Raised);
+    }
+
+    [Fact]
+    public async Task Confidential_client_has_no_budget_for_each_user()
+    {
+        var client = Client.Create(
+            Guid.CreateVersion7(), _tenant.Id, "web", "Web app", ClientType.Confidential,
+            [GrantType.AuthorizationCode, GrantType.RefreshToken], ["openid", "profile", "offline_access"], [Callback],
+            requireConsent: false, overrides: null, Now);
+        client.Approve();
+        _clients.Add(client, ("web-secret", null));
+        StartFamily(client, "token-of-the-web-client");
+
+        var result = await RefreshWithLimit(_ => false, "web", "web-secret", "token-of-the-web-client");
+
+        Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task Request_that_would_get_no_tokens_takes_no_permit()
+    {
+        var asked = false;
+
+        await RefreshWithLimit(_ => asked = true, scope: "openid admin");
+        _user.Disable();
+        await RefreshWithLimit(_ => asked = true);
+
+        Assert.False(asked);
+    }
+
     [Fact]
     public async Task Disabled_user_ends_the_family()
     {

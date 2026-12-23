@@ -178,12 +178,15 @@ public sealed class LogoutService
         // The page names one account by its sid, or none for every account. A sid selects only inside the list that
         // the cookie authenticated (D29). A sid that names no live session of the list ends nothing.
         var live = await LiveSessionsAsync(context, sessionId, cancellationToken).ConfigureAwait(false);
-        if (sid is not null)
-        {
-            live = live.Where(l => string.Equals(l.Session.Sid, sid, StringComparison.Ordinal)).ToList();
-        }
+        var ending = sid is null ? live : live.Where(l => string.Equals(l.Session.Sid, sid, StringComparison.Ordinal)).ToList();
 
-        await EndAllAsync(context, live, ReasonUserConfirmed, target is null ? null : client!.ClientId, cancellationToken).ConfigureAwait(false);
+        await EndAllAsync(context, ending, ReasonUserConfirmed, target is null ? null : client!.ClientId, cancellationToken).ConfigureAwait(false);
+
+        // Heimdall cannot tell which account the app uses. While one stays signed in, the app hears of no sign-out.
+        if (ending.Count < live.Count)
+        {
+            return LogoutSignedOut.Instance;
+        }
 
         return Finish(target);
     }

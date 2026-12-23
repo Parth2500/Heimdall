@@ -160,26 +160,25 @@ export function hasScope(payload: { scope?: unknown }, needed: string) {
 
 Take the JWKS URL from discovery in production. The fixed path here keeps the example short.
 
-### ASP.NET Core with `JwtBearer`
+### ASP.NET Core with `Heimdall.AspNetCore`
+
+The package is in the repository (`src/Heimdall.AspNetCore`). It is not on NuGet yet, so add a project reference.
 
 ```csharp
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        // Discovery and the JWKS come from the authority.
-        options.Authority = "https://acme.example.com";
-        options.Audience = "https://api.orders.example.com";
-        options.MapInboundClaims = false;
-        options.TokenValidationParameters.ValidIssuer = "https://acme.example.com";
-        options.TokenValidationParameters.ValidTypes = ["at+jwt"];
-        options.TokenValidationParameters.ValidAlgorithms = [SecurityAlgorithms.RsaSha256];
-        options.TokenValidationParameters.ClockSkew = TimeSpan.FromMinutes(5);
-    });
+    .AddHeimdallJwtBearer("https://acme.example.com", "https://api.orders.example.com");
 
 builder.Services.AddAuthorizationBuilder()
-    .AddPolicy("orders.read", policy => policy.RequireAssertion(context =>
-        context.User.FindFirst("scope")?.Value.Split(' ').Contains("orders.read") == true));
+    .AddPolicy("orders.read", policy => policy.RequireScope("orders.read"));
+
+app.MapGet("/orders", () => Results.Ok()).RequireAuthorization("orders.read");
 ```
 
-Set `ValidTypes`. Without it, the handler does not check `typ` (check 2). `MapInboundClaims = false` keeps the claim names as Heimdall writes them, so `scope` stays `scope`. This example is not yet tested against Heimdall.
+It does checks 1 to 9. A DPoP-bound token needs the `DPoP` scheme and a proof. A token with no key is a bearer token.
+
+The package keeps used proofs in the memory of one server. On more than one server, a captured proof can work once on each server, for up to 60 seconds.
+
+The package compares `htu` with the scheme and host of the request. Behind a proxy, set up forwarded headers for your proxy only. Without them, the package refuses every proof.
+
+You can pass more `JwtBearerOptions` settings in a third argument. That argument cannot change the token checks. A token without the scope gets `403` with `insufficient_scope`.

@@ -1,0 +1,84 @@
+name: Browser tests
+
+# Sign-in, consent, and sign-out in a real browser. A change in src/ or ui/ can break them.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "ui/**"
+      - "Heimdall.slnx"
+      - "global.json"
+      - "Directory.Build.props"
+      - ".github/workflows/browser.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "ui/**"
+      - "Heimdall.slnx"
+      - "global.json"
+      - "Directory.Build.props"
+      - ".github/workflows/browser.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# Actions are pinned to full commit SHAs, so a moved or hijacked tag cannot change the code that runs.
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: ui/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ui/.nvmrc
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json', 'dotnet-tools.json') }}
+
+      - name: Build the account pages and the demo SPA
+        working-directory: ui
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build
+
+      # A filter that matches no test must fail, not pass.
+      - name: Browser tests
+        env:
+          HEIMDALL_BROWSER_TESTS: "1"
+          HEIMDALL_BROWSER: ${{ matrix.engine }}
+        shell: bash
+        run: |
+          dotnet test tests/Heimdall.IntegrationTests --configuration Release \
+            --filter "FullyQualifiedName~IntegrationTests.Browser." \
+            -- RunConfiguration.TreatNoTestsAsError=true | tee browser-tests.log
+
+          # Chromium runs every browser test, also the passkey test. A skip there must fail.
+          if [[ "$HEIMDALL_BROWSER" == chromium ]]; then
+            grep -E "Skipped: +0," browser-tests.log
+          fi

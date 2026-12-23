@@ -1,3 +1,5 @@
+using Heimdall.Domain.Sessions;
+
 namespace Heimdall.Application.Tokens;
 
 /// <summary>
@@ -35,7 +37,8 @@ public sealed record IdTokenClaims(
     DateTimeOffset ExpiresAt,
     DateTimeOffset AuthTime,
     string? Nonce,
-    string? Sid = null);
+    string? Sid = null,
+    SignInMethod Method = SignInMethod.Password);
 
 /// <summary>
 /// The claims of a logout token (Back-Channel Logout 1.0, section 2.4, D34). The audience is the client. The signer adds

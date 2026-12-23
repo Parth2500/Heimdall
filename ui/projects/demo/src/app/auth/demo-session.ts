@@ -1,8 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { EventTypes, OidcSecurityService, PublicEventsService } from 'angular-auth-oidc-client';
-import { filter, firstValueFrom } from 'rxjs';
+import { HeimdallClient, LoginOptions } from 'heimdall-client';
 import { HeimdallDiscovery } from './discovery';
-import { DpopKeys } from './dpop';
 import { RefreshTokenHistory } from './refresh-token-history';
 
 /**
@@ -43,11 +41,9 @@ export function knownErrorOrUnknown(code: string | null): string | null {
 /** The sign-in state of the demo, on top of the library. */
 @Injectable({ providedIn: 'root' })
 export class DemoSession {
-  private readonly oidc = inject(OidcSecurityService);
-  private readonly events = inject(PublicEventsService);
+  private readonly client = inject(HeimdallClient);
   private readonly history = inject(RefreshTokenHistory);
   private readonly discovery = inject(HeimdallDiscovery);
-  private readonly dpop = inject(DpopKeys);
   private readonly stateSignal = signal<SessionState>('starting');
   private readonly errorSignal = signal<string | null>(null);
 
@@ -60,27 +56,41 @@ export class DemoSession {
   readonly signedOutHere = signal(false);
   /** True when the last sign-in could not read Heimdall's discovery document. */
   readonly unreachable = signal(false);
+  /** True in the window of a popup sign-in. It has nothing to show. */
+  readonly inPopup = signal(false);
 
   /** Runs once when the application starts. It finishes a callback when the URL holds one. */
   async start(url: string): Promise<void> {
-    this.events
-      .registerForEvents()
-      .pipe(filter((e) => e.type === EventTypes.NewAuthenticationResult))
-      .subscribe(() => void this.recordRefreshToken());
+    this.client.onTokens((tokens) => {
+      void this.history.record(tokens.refreshToken);
+      this.tokenVersion.update((v) => v + 1);
+    });
 
     // The authorization response puts `error` in the query when the user denies consent.
     this.errorSignal.set(knownErrorOrUnknown(new URL(url).searchParams.get('error')));
+
+    let account;
+    try {
+      account = await this.client.handleRedirect(url);
+    } catch {
+      this.errorSignal.update((code) => code ?? 'unknown_error');
+      this.stateSignal.set('signed-out');
+      return;
+    }
+
+    if (account === 'popup') {
+      // The opener finishes the sign-in. This window must do nothing more.
+      this.inPopup.set(true);
+      return;
+    }
 
     if (sessionStorage.getItem(SIGNED_OUT_FLAG) !== null) {
       sessionStorage.removeItem(SIGNED_OUT_FLAG);
       this.signedOutHere.set(true);
     }
 
-    const result = await firstValueFrom(this.oidc.checkAuth(url));
-    if (result.isAuthenticated) {
-      sessionStorage.setItem(RESUME_FLAG, '1');
-      await this.recordRefreshToken();
-      this.stateSignal.set('signed-in');
+    if (account) {
+      this.signedIn();
       return;
     }
 
@@ -95,65 +105,68 @@ export class DemoSession {
   }
 
   /**
-   * Sends the browser to /authorize. The library reads discovery first and ignores a failure,
-   * so the page would wait forever. The demo checks discovery itself and says what went wrong.
+   * Sends the browser to /authorize. The demo checks discovery first and says what went wrong.
    * In development the usual cause is a certificate that the browser has not accepted yet.
    */
-  async signIn(): Promise<void> {
+  async signIn(options: LoginOptions = {}): Promise<void> {
     this.stateSignal.set('redirecting');
     this.errorSignal.set(null);
     this.signedOutHere.set(false);
     this.unreachable.set(false);
     try {
       await this.discovery.endpoints();
+      await this.client.loginRedirect(options);
     } catch {
       this.unreachable.set(true);
       this.stateSignal.set('signed-out');
-      return;
     }
-    // dpop_jkt binds the code to the key (RFC 9449, section 10). Only a key that survives the
-    // redirect can redeem it, so a key in memory only sends no dpop_jkt.
-    const { jkt, persisted } = await this.dpop.thumbprint();
-    this.oidc.authorize(undefined, persisted ? { customParams: { dpop_jkt: jkt } } : undefined);
   }
 
-  /** Asks the library for new tokens now. The library sends the refresh token. */
+  /** Signs in through a popup window. This page stays. */
+  async signInWithPopup(): Promise<void> {
+    this.errorSignal.set(null);
+    this.signedOutHere.set(false);
+    try {
+      await this.client.loginPopup();
+      this.signedIn();
+    } catch {
+      // The user closed the window, the browser blocked it, or Heimdall refused.
+      this.errorSignal.set('unknown_error');
+    }
+  }
+
+  /** Signs in again and lets the user choose the account (`prompt=select_account`, #41). */
+  switchAccount(): Promise<void> {
+    return this.signIn({ prompt: 'select_account' });
+  }
+
+  /** Asks for new tokens now. The library sends the refresh token. */
   async refreshNow(): Promise<void> {
-    await firstValueFrom(this.oidc.forceRefreshSession());
-    await this.recordRefreshToken();
+    await this.client.acquireTokenSilent({ forceRefresh: true });
   }
 
   /**
-   * Revokes the refresh token at Heimdall (RFC 7009), then sends the browser to Heimdall's
-   * `end_session_endpoint` (RP-Initiated Logout 1.0, #40). The library adds `id_token_hint` and
-   * `post_logout_redirect_uri`, and it clears its storage. Heimdall ends its session and every
-   * token family of it, then sends the browser back here.
+   * Revokes the refresh token and ends the session at Heimdall (#40). Heimdall sends the browser
+   * back here.
    */
   async signOut(): Promise<void> {
-    try {
-      // First, so this family ends even when the user does not confirm the sign-out at Heimdall.
-      await firstValueFrom(this.oidc.revokeRefreshToken());
-    } catch {
-      // The sign-out at Heimdall revokes the family too.
-    }
     sessionStorage.removeItem(RESUME_FLAG);
     sessionStorage.setItem(SIGNED_OUT_FLAG, '1');
     this.history.clear();
     this.stateSignal.set('redirecting');
-    await firstValueFrom(this.oidc.logoff());
+    await this.client.logout();
   }
 
   /** Drops every token in memory without a call to Heimdall. */
   endLocally(): void {
     sessionStorage.removeItem(RESUME_FLAG);
-    this.oidc.logoffLocal();
+    void this.client.clearSession();
     this.history.clear();
     this.stateSignal.set('signed-out');
   }
 
-  private async recordRefreshToken(): Promise<void> {
-    const token = await firstValueFrom(this.oidc.getRefreshToken());
-    await this.history.record(token);
-    this.tokenVersion.update((v) => v + 1);
+  private signedIn(): void {
+    sessionStorage.setItem(RESUME_FLAG, '1');
+    this.stateSignal.set('signed-in');
   }
 }

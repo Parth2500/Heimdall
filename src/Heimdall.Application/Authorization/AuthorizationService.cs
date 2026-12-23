@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using Heimdall.Application.Audit;
 using Heimdall.Application.Clients;
 using Heimdall.Application.Common;
+using Heimdall.Application.Consents;
 using Heimdall.Application.Logout;
 using Heimdall.Application.Sessions;
 using Heimdall.Domain.Audit;
@@ -11,6 +12,7 @@ using Heimdall.Domain.Clients;
 using Heimdall.Domain.Common;
 using Heimdall.Domain.Tenants;
 using Heimdall.Domain.Tokens;
+using Heimdall.Domain.Users;
 
 namespace Heimdall.Application.Authorization;
 
@@ -47,12 +49,14 @@ public sealed class AuthorizationService
     private readonly IAuthorizationStore _store;
     private readonly SessionService _sessions;
     private readonly IIdTokenHintValidator _hints;
+    private readonly IConsentStore _consents;
     private readonly IAuditLog _audit;
     private readonly TimeProvider _time;
 
     public AuthorizationService(
         IClientStore clients,
         IAuthorizationStore store,
+        IConsentStore consents,
         SessionService sessions,
         IIdTokenHintValidator hints,
         IAuditLog audit,
@@ -60,6 +64,7 @@ public sealed class AuthorizationService
     {
         _clients = clients;
         _store = store;
+        _consents = consents;
         _sessions = sessions;
         _hints = hints;
         _audit = audit;
@@ -341,6 +346,16 @@ public sealed class AuthorizationService
         var named = listed.LastOrDefault(l => request.SelectedSid is { } sid
             ? string.Equals(l.Session.Sid, sid, StringComparison.Ordinal)
             : l.User.Id == request.HintUserId);
+
+        // prompt=login and max_age ask for the password again without a selection. When one signed-in account fits the
+        // request, the sign-in page confirms that account. The name only fills the form: resume checks the sign-in.
+        if (named is null && request.SelectedSid is null && request.HintUserId is null && (request.ForceLogin || request.MaxAge is not null))
+        {
+            var email = request.LoginHint is { } hint ? User.NormalizeEmail(hint) : null;
+            var fitting = listed.Where(l => l.Live && (email is null || l.User.EmailNormalized == email)).ToList();
+            named = fitting.Count == 1 ? fitting[0] : null;
+        }
+
         return new AccountList(accounts, client?.Name, request.LoginHint, named?.Session.Sid);
     }
 
@@ -588,10 +603,14 @@ public sealed class AuthorizationService
                 : await ShowPageAsync(request, stored, new AuthorizeLogin(request.Id), cancellationToken).ConfigureAwait(false);
         }
 
-        if (client.RequireConsent || request.ForceConsent)
+        // D69: a covered request needs no page. prompt=consent always asks. A client with no require_consent never has a
+        // consent to check, unless the user approved on a page that prompt=consent forced (D77).
+        var needsDecision = (client.RequireConsent || request.ForceConsent)
+            && (request.ForceConsent
+                || await _consents.FindAsync(context.Tenant.Id, session.User.Id, client.Id, cancellationToken).ConfigureAwait(false) is not { } consent
+                || !consent.Covers(request.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+        if (needsDecision)
         {
-            // Persisted consent is a Phase 3 item. Until then, the user decides for each request on the consent page.
-            // prompt=consent asks for the page also when the client does not require it.
             if (promptNone)
             {
                 return ErrorRedirect(context, request.RedirectUri, request.State, "consent_required", "client requires consent");
@@ -635,7 +654,8 @@ public sealed class AuthorizationService
             session.Session.AuthTime,
             now,
             session.Session.Sid,
-            request.DpopKeyThumbprint);
+            request.DpopKeyThumbprint,
+            session.Session.Method);
 
         _store.AddCode(authorizationCode);
         if (stored)

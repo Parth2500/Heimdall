@@ -132,6 +132,54 @@ public sealed class ConsentTests
         Assert.Equal(1, await AuditCountAsync(setup, AuditEventTypes.ConsentGranted));
     }
 
+    private static async Task<Dictionary<string, string>> AuthorizeAgainAsync(Setup setup, string scope, string? prompt = null)
+    {
+        var url = QueryHelpers.AddQueryString("oauth/v1/authorize", new Dictionary<string, string?>
+        {
+            ["response_type"] = "code",
+            ["client_id"] = "web-app",
+            ["redirect_uri"] = Callback,
+            ["scope"] = scope,
+            ["state"] = "second",
+            ["code_challenge"] = Challenge,
+            ["code_challenge_method"] = "S256",
+            ["prompt"] = prompt,
+        });
+        using var response = await setup.Browser.SendAsync(HttpMethod.Get, url);
+        Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+        var query = QueryOf(response, out var path);
+        query["_path"] = path;
+        return query;
+    }
+
+    [DockerFact]
+    public async Task An_approval_covers_the_next_request_and_a_wider_request_asks_again()
+    {
+        await using var setup = await SetUpAsync();
+        using (var decision = await DecideAsync(setup, approve: true))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, decision.StatusCode);
+        }
+
+        var covered = await AuthorizeAgainAsync(setup, "openid");
+        Assert.Equal(Callback, covered["_path"]);
+        Assert.True(covered.ContainsKey("code"));
+
+        var wider = await AuthorizeAgainAsync(setup, "openid profile email");
+        Assert.Equal("/account/consent", wider["_path"]);
+
+        var forced = await AuthorizeAgainAsync(setup, "openid", prompt: "consent");
+        Assert.Equal("/account/consent", forced["_path"]);
+
+        var none = await AuthorizeAgainAsync(setup, "openid email", prompt: "none");
+        Assert.Equal("consent_required", none["error"]);
+
+        using var prompt = await setup.Browser.SendAsync(HttpMethod.Get, $"session/v1/consent?request_id={wider["request_id"]}");
+        var body = JsonDocument.Parse(await prompt.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(["email"], body.GetProperty("scopes").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(["openid", "profile"], body.GetProperty("already_allowed").EnumerateArray().Select(e => e.GetString()));
+    }
+
     [DockerFact]
     public async Task Prompt_consent_asks_also_for_a_client_that_needs_no_consent()
     {

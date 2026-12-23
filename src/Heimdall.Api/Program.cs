@@ -2,12 +2,16 @@ using Heimdall.Api.Endpoints;
 using Heimdall.Api.Hosting;
 using Heimdall.Api.Jobs;
 using Heimdall.Application;
+using Heimdall.Application.Email;
 using Heimdall.Application.Keys;
+using Heimdall.Application.Registration;
 using Heimdall.Application.Settings;
 using Heimdall.Application.Users;
 using Heimdall.Domain.Keys;
 using Heimdall.Infrastructure;
 using Heimdall.Infrastructure.Development;
+using Heimdall.Infrastructure.Email;
+using Heimdall.Infrastructure.Passwords;
 using Heimdall.Infrastructure.Keys;
 using Heimdall.Infrastructure.Logout;
 using Heimdall.Infrastructure.Persistence;
@@ -71,6 +75,32 @@ builder.Services.AddOptions<LoginThrottleOptions>()
 builder.Services.AddSingleton(provider => provider.GetRequiredService<IOptions<LoginThrottleOptions>>().Value);
 
 // The password is not in any appsettings file. Set it with user-secrets or an environment variable.
+// D58: the key of the sign-up code HMAC comes from configuration or a secret store, never from the database. Development
+// makes a random key for each start, which is enough for a code that lives 10 minutes. Elsewhere, without a key, sign-up
+// answers "unavailable". A key that is too short stops the server.
+var registrationOptions = new RegistrationOptions();
+if (builder.Configuration["Heimdall:Registration:CodeKey"] is { Length: > 0 } configuredKey)
+{
+    try
+    {
+        registrationOptions.CodeKey = Convert.FromBase64String(configuredKey);
+    }
+    catch (FormatException)
+    {
+        throw new InvalidOperationException("Heimdall:Registration:CodeKey must be base64.");
+    }
+
+    if (registrationOptions.CodeKey.Length < RegistrationOptions.MinimumKeyLength)
+    {
+        throw new InvalidOperationException($"Heimdall:Registration:CodeKey must have at least {RegistrationOptions.MinimumKeyLength} bytes.");
+    }
+}
+else if (builder.Environment.IsDevelopment())
+{
+    registrationOptions.CodeKey = System.Security.Cryptography.RandomNumberGenerator.GetBytes(RegistrationOptions.MinimumKeyLength);
+}
+
+builder.Services.AddSingleton(registrationOptions);
 builder.Services.AddHeimdallApplication();
 builder.Services.AddHeimdallInfrastructure(
     provider => provider.GetRequiredService<IConfiguration>().GetConnectionString("Heimdall")
@@ -137,7 +167,53 @@ builder.Services.AddSingleton<IIssuerResolver, ConfiguredIssuerResolver>();
 builder.Services.AddSingleton<BackchannelLogoutDelivery>();
 builder.Services.AddHostedService<BackchannelLogoutJob>();
 
+// D60: email goes through the outbox. Development writes files when no SMTP host is set. Elsewhere a send fails, logs
+// it, and retries, so a missing host never stops the server.
+builder.Services.AddOptions<EmailOptions>()
+    .Bind(builder.Configuration.GetSection(EmailOptions.SectionName))
+    .Validate(options => options.Validate().Count == 0, "Invalid settings in " + EmailOptions.SectionName + ".")
+    .ValidateOnStart();
+builder.Services.AddSingleton<IEmailProtector, DataProtectionEmailProtector>();
+builder.Services.AddScoped<IEmailOutbox, EfEmailOutbox>();
+builder.Services.AddScoped<RegistrationService>();
+builder.Services.AddScoped<Heimdall.Application.Passkeys.PasskeyRegistration>();
+builder.Services.AddScoped<Heimdall.Application.Passkeys.PasskeySignIn>();
+builder.Services.AddScoped<Heimdall.Application.Passkeys.PasskeyManagement>();
+
+// D67: the breached-password check. Development turns it off in appsettings, so a laptop needs no network.
+builder.Services.AddOptions<BreachCheckOptions>()
+    .Bind(builder.Configuration.GetSection(BreachCheckOptions.SectionName))
+    .Validate(options => options.Validate().Count == 0, "Invalid settings in " + BreachCheckOptions.SectionName + ".")
+    .ValidateOnStart();
+if (builder.Configuration.GetValue($"{BreachCheckOptions.SectionName}:Enabled", true))
+{
+    builder.Services.AddHttpClient<IBreachedPasswordCheck, HibpBreachedPasswordCheck>(client => client.DefaultRequestHeaders.UserAgent.ParseAdd("Heimdall"));
+}
+else
+{
+    builder.Services.AddSingleton<IBreachedPasswordCheck, NoBreachedPasswordCheck>();
+}
+if (builder.Environment.IsDevelopment() && string.IsNullOrEmpty(builder.Configuration[EmailOptions.SectionName + ":Smtp:Host"]))
+{
+    builder.Services.AddSingleton<IEmailSender, FileEmailSink>();
+}
+else
+{
+    builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+}
+
+builder.Services.AddSingleton<EmailDelivery>();
+builder.Services.AddHostedService<EmailJob>();
+
 var app = builder.Build();
+
+if (registrationOptions.CodeKey is null)
+{
+    LoggerMessage.Define(
+        LogLevel.Warning,
+        new EventId(1, "RegistrationCodeKeyMissing"),
+        "Heimdall:Registration:CodeKey is not set, so sign-up answers \"unavailable\". Set a base64 key of at least 32 bytes.")(app.Logger, null);
+}
 
 // Fail at startup, not at the first request: no key store, or no connection string.
 _ = app.Services.GetRequiredService<IKeyMaterialStore>();
@@ -247,6 +323,13 @@ static async Task<int> SeedDevelopmentDataAsync(WebApplication app)
         Console.WriteLine("Development user created. The password is shown only now. Heimdall stores only its Argon2id hash.");
         Console.WriteLine($"  email:         {result.UserEmail}");
         Console.WriteLine($"  password:      {result.UserPassword}");
+    }
+
+    if (result.SecondUserPassword is not null)
+    {
+        Console.WriteLine("Second development user created. The password is shown only now. Heimdall stores only its Argon2id hash.");
+        Console.WriteLine($"  email:         {result.SecondUserEmail}");
+        Console.WriteLine($"  password:      {result.SecondUserPassword}");
     }
     else
     {

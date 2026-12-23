@@ -116,7 +116,18 @@ public sealed class SessionService
             return SignInResult.Failed;
         }
 
-        var user = login.User!;
+        return await StartSessionAsync(context, login.User!, cookie, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Starts a session for a user whom the caller has already authenticated: a password check, or a verified sign-up
+    /// (D62). Everything else is as for <see cref="SignInAsync"/>: a new session ID, the list rules, and the audit event.
+    /// </summary>
+    public async Task<SignInResult> StartSessionAsync(RequestContext context, User user, string? cookie, CancellationToken cancellationToken, SignInMethod method = SignInMethod.Password)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(user);
+
         var now = _time.GetUtcNow();
         var listed = await ListAsync(context, cookie, cancellationToken).ConfigureAwait(false);
         var sessionId = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
@@ -126,7 +137,7 @@ public sealed class SessionService
 
         if (listed.LastOrDefault(l => l.Live && l.User.Id == user.Id) is { } current)
         {
-            var reauthenticated = current.Session.Reauthenticate(TokenHash.Compute(sessionId), context.Tenant.Settings.SessionAbsolute, now);
+            var reauthenticated = current.Session.Reauthenticate(TokenHash.Compute(sessionId), context.Tenant.Settings.SessionAbsolute, now, method);
             if (await _sessions.ReplaceAsync(current.Session, reauthenticated, cancellationToken).ConfigureAwait(false))
             {
                 await WriteAuditAsync(context, AuditEventTypes.SessionReauthenticated, reauthenticated, current.Session.IdHash, cancellationToken)
@@ -150,7 +161,7 @@ public sealed class SessionService
 
         // D29: the public sid is separate random bits. It must not be derived from the cookie secret.
         var sid = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
-        var session = Session.Start(TokenHash.Compute(sessionId), sid, context.Tenant.Id, user.Id, context.Tenant.Settings.SessionAbsolute, now);
+        var session = Session.Start(TokenHash.Compute(sessionId), sid, context.Tenant.Id, user.Id, context.Tenant.Settings.SessionAbsolute, now, method);
         _sessions.Add(session);
         await _sessions.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -248,18 +259,18 @@ public sealed class SessionService
         // An id_token_hint limits every choice (D54): the client asked for one user, so no other user gets the code.
         bool Hinted(ListedSession l) => request.HintUserId is not { } hinted || l.User.Id == hinted;
 
-        var candidate = request.SelectedSid is { } sid ? Live(l => Hinted(l) && string.Equals(l.Session.Sid, sid, StringComparison.Ordinal)) : null;
-        if (candidate is null)
+        // A sign-in after the request was created is the user's choice too: the user typed the credentials of that
+        // account on the page of this request. The latest choice wins, so a sign-in after a selection replaces it.
+        var fresh = listed.Where(l => l.Live && l.Session.AuthTime > (request.SelectedAt ?? request.CreatedAt) && Hinted(l)).ToList();
+        if (fresh.Count > 1)
         {
-            // A sign-in after the request was created is the user's choice too: the user typed the credentials of that
-            // account on the page of this request.
-            var fresh = listed.Where(l => l.Live && l.Session.AuthTime > request.CreatedAt && Hinted(l)).ToList();
-            if (fresh.Count > 1)
-            {
-                return SessionChoice.Picker;
-            }
+            return SessionChoice.Picker;
+        }
 
-            candidate = fresh.SingleOrDefault();
+        var candidate = fresh.SingleOrDefault();
+        if (candidate is null && request.SelectedSid is { } sid)
+        {
+            candidate = Live(l => Hinted(l) && string.Equals(l.Session.Sid, sid, StringComparison.Ordinal));
         }
 
         if (candidate is null)

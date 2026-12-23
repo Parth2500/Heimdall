@@ -508,6 +508,40 @@ public class AuthorizationCodeGrantTests
     }
 
     [Fact]
+    public async Task Refused_user_of_a_public_client_gets_no_tokens_and_keeps_the_code()
+    {
+        IssueCode();
+        Guid? asked = null;
+        var request = new AuthorizationCodeRequest("spa", null, Code, Verifier, Callback, null, AdmitUser: id =>
+        {
+            asked = id;
+            return false;
+        });
+
+        var result = await _grant.HandleAsync(Context, request, CancellationToken.None);
+
+        Assert.Equal(OAuthError.RateLimitedCode, result.Error!.Code);
+        Assert.Equal(_userId, asked);
+        Assert.Empty(_signer.Signed);
+        Assert.DoesNotContain(_audit.Events, e => e.Type == AuditEventTypes.CodeRedeemed);
+        Assert.True((await Redeem()).IsSuccess);
+    }
+
+    [Fact]
+    public async Task Confidential_client_has_no_budget_for_each_user()
+    {
+        var client = Client.Create(
+            Guid.CreateVersion7(), _tenant.Id, "web", "Web app", ClientType.Confidential,
+            [GrantType.AuthorizationCode], ["openid"], [Callback], requireConsent: false, overrides: null, Now);
+        client.Approve();
+        _clients.Add(client, ("web-secret", null));
+        IssueCode(client, scope: "openid");
+        var request = new AuthorizationCodeRequest("web", "web-secret", Code, Verifier, Callback, null, AdmitUser: _ => false);
+
+        Assert.True((await _grant.HandleAsync(Context, request, CancellationToken.None)).IsSuccess);
+    }
+
+    [Fact]
     public async Task Confidential_client_authenticates_with_its_secret()
     {
         var client = Client.Create(

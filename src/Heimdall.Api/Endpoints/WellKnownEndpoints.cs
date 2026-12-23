@@ -69,8 +69,8 @@ internal static class WellKnownEndpoints
             RequirePushedAuthorizationRequests: false,
             // OpenID Connect Discovery 1.0, section 3 (RECOMMENDED): the scopes and claims that Heimdall itself knows. A
             // client's own API scopes are in its registration, not here, because they differ for each client.
-            ScopesSupported: ["openid", "email", "offline_access"],
-            ClaimsSupported: ["sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "sid", "email", "email_verified"]);
+            ScopesSupported: ["openid", "profile", "email", "offline_access"],
+            ClaimsSupported: ["sub", "iss", "aud", "exp", "iat", "auth_time", "amr", "nonce", "sid", "name", "email", "email_verified"]);
 
         return WriteCacheableAsync(context, JsonSerializer.SerializeToUtf8Bytes(document, Json), keyOptions.JwksCacheLifetime);
     }

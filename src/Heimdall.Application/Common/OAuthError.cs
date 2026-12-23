@@ -19,6 +19,11 @@ public sealed record OAuthError(string Code, string AuditDetail)
     /// <summary>RFC 9449, section 7.1: the DPoP proof is missing a rule (D25, D26).</summary>
     public const string InvalidDpopProofCode = "invalid_dpop_proof";
 
+    /// <summary>A rate limit refused the request. The endpoint answers 429 (threat model, Limits and lifetimes).</summary>
+    public const string RateLimitedCode = "temporarily_unavailable";
+
+    public static OAuthError RateLimited(string auditDetail) => new(RateLimitedCode, auditDetail);
+
     public static OAuthError InvalidRequest(string auditDetail) => new(InvalidRequestCode, auditDetail);
 
     public static OAuthError InvalidClient(string auditDetail) => new(InvalidClientCode, auditDetail);

@@ -51,6 +51,9 @@ public sealed class Tenant
 
     public TenantStatus Status { get; private set; }
 
+    /// <summary>Whether a person can sign up without an administrator (D63). Open by default.</summary>
+    public bool RegistrationOpen { get; private set; } = true;
+
     public DateTimeOffset CreatedAt { get; }
 
     public static Tenant Create(Guid id, string host, string name, TenantSettings settings, DateTimeOffset now)
@@ -72,6 +75,8 @@ public sealed class Tenant
         ArgumentNullException.ThrowIfNull(settings);
         Settings = settings;
     }
+
+    public void SetRegistration(bool open) => RegistrationOpen = open;
 
     public void Suspend() => Status = TenantStatus.Suspended;
 

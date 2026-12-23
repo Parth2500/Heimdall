@@ -29,6 +29,8 @@ flowchart TD
 
 Failure responses and timing are the same for an unknown user and a wrong password (D5).
 
+A passkey sign-in is a second path to the same session. See [10 Passkeys](10-passkeys.md).
+
 ## Session cookie
 
 ```mermaid
@@ -49,9 +51,9 @@ Throttle. Do not hard-lock accounts. A lock lets an attacker deny service to a v
 flowchart TB
     L1["Layer 1: IP rate limit (cheap, first)"]
     L2["Layer 2: backoff for each account and source (delay doubles with failures, never a lock)"]
-    L3["Layer 3: challenge after repeated failures (Phase 2)"]
-    L4["Layer 4: temporary IP block on strong signals (Phase 2)"]
-    L5["Layer 5: alert on credential stuffing patterns (Phase 2)"]
+    L3["Layer 3: challenge after repeated failures (later, not built)"]
+    L4["Layer 4: temporary IP block after failed client authentication (built for client endpoints)"]
+    L5["Layer 5: alert on credential stuffing patterns (later, not built)"]
     L1 --> L2 --> L3 --> L4 --> L5
 ```
 
@@ -68,10 +70,64 @@ sequenceDiagram
     H->>DB: Store authorization request R (checked parameters)
     H->>B: 302 to /consent?request_id=R
     B->>H: GET /session/v1/consent?request_id=R
-    H->>B: Client name, scopes, redirect host (from R and the client registration)
+    H->>B: Client name, new scopes, already allowed scopes, redirect host (from R, the consent, and the client registration)
     B->>H: POST /session/v1/consent (JSON: request ID R, decision; antiforgery header; Origin)
-    H->>DB: Load R, store the decision and the user on R
+    H->>DB: Load R, store the decision and the user on R. An approval also adds the scopes to the consent (D68).
     B->>H: GET /oauth/v1/authorize/resume?request_id=R
     H->>DB: Decision of this user: approve inserts the code, deny deletes R
     H->>B: Redirect to redirect_uri (code, or error=access_denied)
+```
+
+## Remove an app (D71 to D75)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant H as Heimdall
+    participant DB as PostgreSQL
+
+    B->>H: GET /session/v1/consents
+    H->>DB: Sessions of the cookie, then the active consents of their users
+    H->>B: The apps of each signed-in account
+    B->>H: POST /session/v1/consents/revoke (JSON: sid, client_id; antiforgery header; Origin)
+    H->>H: The user is the user of this sid in the browser's own list (D73)
+    H->>DB: One transaction: revoke the consent, delete unredeemed codes, revoke the families (D71)
+    H->>DB: Audit event consent.revoked (D75)
+    H->>B: 204. The session and other apps stay.
+```
+
+## Sign-up (D57 to D64)
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant H as Heimdall
+    participant M as Email outbox and job
+    B->>H: POST /signup (name, email, request_id)
+    H->>H: Check tenant open, stored request, mail limits
+    H->>M: Queue code email (or "account exists" email, no code)
+    H-->>B: 204 and challenge cookie (same for every address)
+    B->>H: POST /challenge/code (code)
+    H->>H: One statement counts the attempt, then compare HMAC
+    H-->>B: 204 (challenge verified)
+    B->>H: POST /challenge/password (password)
+    H->>H: Delete challenge, create user with email_verified_at
+    H-->>B: 204 and session cookie
+```
+
+## Password reset (D65, D66)
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant H as Heimdall
+    participant DB as PostgreSQL
+    B->>H: POST /reset (email, request_id)
+    H-->>B: 204 and challenge cookie (same for every address)
+    Note over H: A known active account gets a code. Any other address gets an email with no code.
+    B->>H: POST /challenge/code, then POST /challenge/password
+    H->>DB: One transaction: new hash, end all sessions, revoke all families, queue back-channel logouts
+    H->>H: Queue the security email, start a new session
+    H-->>B: 204 and session cookie
 ```

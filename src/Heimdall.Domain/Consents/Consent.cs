@@ -10,6 +10,12 @@ public sealed class Consent
 {
     private List<string> _scopes;
 
+#pragma warning disable CS8618 // EF Core sets the properties after it calls this constructor.
+    private Consent()
+    {
+    }
+#pragma warning restore CS8618
+
     private Consent(Guid id, Guid tenantId, Guid userId, Guid clientPk, List<string> scopes, DateTimeOffset grantedAt)
     {
         Id = id;

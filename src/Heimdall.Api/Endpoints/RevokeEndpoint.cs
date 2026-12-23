@@ -31,8 +31,24 @@ internal static partial class RevokeEndpoint
             return;
         }
 
+        // A public client proves nothing, so its requests count by address. A confidential client has its own budget,
+        // which only its own successes use up.
+        var requestContext = TenantResolutionMiddleware.GetRequestContext(context);
+        var hasCredential = parsed.HasCredential;
+        if (!hasCredential && !limiter.TryAcquirePublicRevocation(context))
+        {
+            await RateLimits.WriteRejectedAsync(context, limiter.PublicRevocationWindow).ConfigureAwait(false);
+            return;
+        }
+
+        if (hasCredential && limiter.IsRevocationBlocked(requestContext.Tenant.Id, parsed.ClientId))
+        {
+            await RateLimits.WriteRejectedAsync(context, limiter.RevocationWindow).ConfigureAwait(false);
+            return;
+        }
+
         var result = await revocation.RevokeAsync(
-            TenantResolutionMiddleware.GetRequestContext(context),
+            requestContext,
             new RevocationRequest(parsed.ClientId, parsed.ClientSecret, OAuthFormReader.NullIfEmpty(parsed.Form!["token"]), parsed.ClientAssertion),
             context.RequestAborted).ConfigureAwait(false);
 
@@ -41,6 +57,11 @@ internal static partial class RevokeEndpoint
             limiter.RecordFailure(context);
             await OAuthResponses.WriteErrorAsync(context, result.Error).ConfigureAwait(false);
             return;
+        }
+
+        if (hasCredential)
+        {
+            limiter.RecordRevoked(requestContext.Tenant.Id, parsed.ClientId!);
         }
 
         // The outcome goes to the log, never to the response (RFC 7009, section 2.2).

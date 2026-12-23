@@ -10,6 +10,7 @@ const PROMPT = {
   client_name: '<b>Demo</b> app',
   scopes: ['openid', 'email', 'x.custom'],
   redirect_host: 'demo.localhost:4300',
+  already_allowed: [] as string[],
 };
 
 async function render(
@@ -35,6 +36,30 @@ async function render(
 }
 
 describe('ConsentPage', () => {
+  it('shows the more-access variant with the covered scopes in a closed list', async () => {
+    const { root } = await render({
+      consentPrompt: vi
+        .fn()
+        .mockResolvedValue({ ...PROMPT, scopes: ['phone'], already_allowed: ['openid', 'email'] }),
+    });
+
+    expect(text(root)).toContain('<b>Demo</b> app asks for more access');
+    expect(text(root)).toContain('It now asks for one more thing.');
+    expect(text(root)).toContain('Already allowed (2)');
+    expect(text(root)).toContain('keeps only the access that you allowed before');
+    expect(root.querySelector('details')?.hasAttribute('open')).toBe(false);
+    const names = Array.from(root.querySelectorAll('.scope-name')).map((e) => e.textContent);
+    expect(names).toEqual(['phone', 'openid', 'email']);
+  });
+
+  it('says that an Allow is remembered and links to the apps page for a first request', async () => {
+    const { root } = await render({ consentPrompt: vi.fn().mockResolvedValue(PROMPT) });
+
+    expect(text(root)).toContain('Heimdall remembers an Allow');
+    expect(root.querySelector('a[href="/account/apps"]')).not.toBeNull();
+    expect(root.querySelector('details')).toBeNull();
+  });
+
   it('shows server values as text and fixed scope descriptions', async () => {
     const { root } = await render({ consentPrompt: vi.fn().mockResolvedValue(PROMPT) });
 

@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.TryAddSingleton(new PlatformLimits());
         services.TryAddSingleton(new PasswordHashingOptions());
         services.TryAddSingleton(new LoginThrottleOptions());
+        services.TryAddSingleton(new Registration.RegistrationOptions());
         services.AddScoped<ClientAuthenticator>();
         services.AddScoped<DpopTokenCheck>();
         services.AddScoped<ClientCredentialsGrant>();
@@ -38,6 +39,7 @@ public static class DependencyInjection
         services.AddScoped<AuthorizationService>();
         services.AddScoped<PushedAuthorization>();
         services.AddScoped<ConsentService>();
+        services.AddScoped<Consents.ConsentManagement>();
         services.AddScoped<LogoutService>();
         return services;
     }

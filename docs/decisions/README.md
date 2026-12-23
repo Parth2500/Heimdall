@@ -1,6 +1,6 @@
 # Decision records
 
-The current decisions are in the decision tables: D1 to D56 in the [threat model](../threat-model.md), and U1 to U17 in the [front-end design](../frontend-design.md). A table shows only what is true now.
+The current decisions are in the decision tables: D1 to D90 in the [threat model](../threat-model.md), and U1 to U20 in the [front-end design](../frontend-design.md). A table shows only what is true now.
 
 A decision record keeps the history. Each record is one change to a decision: what was true before, what is true after, and the reason. A correction to the first draft also gets a record. A new decision gets a row in its table and no record.
 
@@ -30,3 +30,15 @@ A decision record keeps the history. Each record is one change to a decision: wh
 | [DR-013](013-several-sessions-in-one-browser.md) | 2026-11-12 | One browser holds several sessions (#41) |
 | [DR-014](014-sign-out-of-one-account.md) | 2026-11-12 | A sign-out ends one account and keeps the cookie (#41) |
 | [DR-015](015-account-features-first-in-phase-3.md) | 2026-11-14 | Phase 3 starts with account features, for one shared tenant |
+| [DR-016](016-sign-in-in-two-steps.md) | 2026-12-14 | The sign-in page has two steps (#41) |
+| [DR-017](017-registration-and-password-reset.md) | 2026-12-15 | Registration, email verification, and password reset are in scope (#28) |
+| [DR-018](018-persisted-consent.md) | 2026-12-16 | Consent persists until the user removes it (#27) |
+| [DR-019](019-loopback-redirect-port.md) | 2026-12-16 | A loopback redirect URI of a public client may use any port (#150) |
+| [DR-020](020-no-limit-that-one-caller-can-use-up-for-others.md) | 2026-12-16 | No rate limit that one caller can use up for others (#136) |
+| [DR-021](021-budgets-for-each-client-and-user.md) | 2026-12-16 | A budget for each client and user (#153) |
+| [DR-022](022-passkeys.md) | 2026-12-16 | A user can sign in with a passkey (#31) |
+| [DR-023](023-amr-mfa-for-passkeys.md) | 2026-12-16 | A passkey sign-in reports `mfa` (#31) |
+| [DR-024](024-passkey-rate-limit.md) | 2026-12-16 | A rate limit for passkey requests (#31) |
+| [DR-025](025-demo-uses-the-client-library.md) | 2026-12-16 | The demo SPA uses the Heimdall client library (#42) |
+| [DR-026](026-demo-spa-audience.md) | 2026-12-16 | The demo SPA has the sample API as its audience (#43) |
+| [DR-027](027-challenge-and-stuffing-alert-later.md) | 2026-12-17 | The sign-in challenge and the stuffing alert are later work |

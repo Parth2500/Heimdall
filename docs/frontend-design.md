@@ -1,6 +1,6 @@
 # Heimdall Front Ends: Design
 
-Status: **Proposed** (2026-10-19). Each decision below has the ID `U1` to `U14`. A decision becomes recorded when the owner approves it. Until then, Claude asks before it builds against one.
+Status: the owner approved U1 to U12, U16, and U18. U19 and U20 are built from approved design notes. U13 and U15 are superseded. U14 (later work) and U17 are **proposed**. A decision becomes recorded when the owner approves it. Until then, Claude asks before it builds against one.
 
 Scope: two Angular applications.
 
@@ -136,10 +136,13 @@ Status: **Approved** by the owner on 2026-10-19.
 
 | State | Shown to the user |
 |---|---|
-| Form | Email, password, "Sign in" button. The password field allows paste and password managers. |
+| Form | The email step, then the password step (U18). The password field allows paste and password managers. |
+| Session list full (409 `session_limit`) | "This browser already has five signed-in accounts. Sign out of one, then try again." |
 | Wrong credentials (401 `invalid_credentials`) | "The email or the password is not correct." The same text for an unknown account and a throttled account. |
 | Too many attempts (429) | "Too many attempts from this network. Try again in {n} seconds." The value comes from `Retry-After`. It is about the network, not the account, so it reveals nothing about accounts. |
 | Server busy (503) | "Heimdall is busy. Try again in a few seconds." |
+| Passkey refused (401 from `/session/v1/passkey-login`) | "Heimdall did not accept this passkey." The same text for every reason. |
+| No passkey used (the browser ends the request) | "No passkey was used. Try again, or use your password." |
 | No `request_id` | The page shows the signed-out text and no form. Sign-in without a client is not a supported flow yet. |
 
 Copy never says "locked", because Heimdall never locks an account (`PRODUCT.md`, Capabilities and Constraints).
@@ -190,9 +193,9 @@ Status: **Approved** by the owner on 2026-10-19.
 
 Status: **Approved** by the owner on 2026-10-19.
 
-**Decision.** The demo SPA runs on its own origin (development: `https://demo.localhost:4300`). It is registered as a public client with authorization code, PKCE (S256), refresh tokens, and no registered audience. Its access tokens are therefore for `/userinfo` (D22).
+**Decision.** The demo SPA runs on its own origin (development: `https://demo.localhost:4300`). It is registered as a public client with authorization code, PKCE (S256), refresh tokens, and one registered audience: the sample API (added on 2026-12-16, #43, [DR-026](decisions/026-demo-spa-audience.md)). That audience is the default (D22). The demo names the userinfo endpoint as the `resource` when it calls `/userinfo`.
 
-It uses `angular-auth-oidc-client`, an OpenID-certified relying party library. It does not use hand-written OAuth code.
+It uses the Heimdall client library (`ui/projects/client`, #42). The library wraps `oidc-client-ts`, an OpenID-certified library. It does not use hand-written protocol code. Changed on 2026-12-16 ([DR-025](decisions/025-demo-uses-the-client-library.md)): the demo used `angular-auth-oidc-client` before.
 
 **Reason.** A certified library that works against Heimdall is interop evidence (issue #21). Hand-written client code would only prove that Heimdall agrees with itself.
 
@@ -206,11 +209,11 @@ Status: **Approved** by the owner on 2026-10-19.
 
 **Trade-off.** A reload costs one redirect. That is acceptable for a demo.
 
-**What goes to `sessionStorage`.** Memory is empty when the browser comes back to `/callback`, so some values must live through the redirect. The demo keeps an allowlist of library keys there: `state`, `nonce`, `code_verifier`, and two flags of the sign-in request. The library removes them after the callback. The list also holds the discovery document (`authWellKnownEndPoints`), which is public: the library reads the token endpoint from it at `/callback`. A key that is not on the list stays in memory, so a new token key in a later library version never lands in web storage. One more flag, `heimdall-demo.resume`, holds no token. It tells a reloaded page to go to `/authorize` again. The page removes it before the redirect, so an error response cannot start a loop.
+**What goes to `sessionStorage`.** Memory is empty when the browser comes back to `/callback`, so some values must live through the redirect. The library keeps one entry for each sign-in request there: `state`, `nonce`, `code_verifier`, and the settings of the request. It removes the entry after the callback. Tokens go to memory only. The client library fixes both places, and a caller cannot change them. One more flag, `heimdall-demo.resume`, holds no token. It tells a reloaded page to go to `/authorize` again. The page removes it before the redirect, so an error response cannot start a loop.
 
 **Why the verifier may sit in `sessionStorage`.** The `code_verifier` is useful only with the one code that comes back to the redirect URI. Script that can read `sessionStorage` on this origin can also read that code from the URL, so memory would not protect it. A refresh token is different: it lives for hours and works without the browser.
 
-**The DPoP key (added on 2026-10-23, issue #17).** The demo binds its tokens to an ECDSA P-256 key pair (RFC 9449). The pair lives in IndexedDB, because the key must survive the redirect to `/authorize` to redeem a code bound by `dpop_jkt`. The private key is non-extractable: script on the page can sign with it, but no script can read it, so an XSS bug cannot copy it to another machine. The key is not a token, and the tokens stay in memory. When IndexedDB fails, the key lives in memory, and the demo sends no `dpop_jkt`.
+**The DPoP key (added on 2026-10-23, issue #17).** The demo binds its tokens to an ECDSA P-256 key pair (RFC 9449). The pair lives in IndexedDB, because the key must survive the redirect to `/authorize` to redeem a code bound by `dpop_jkt`. The private key is non-extractable: script on the page can sign with it, but no script can read it, so an XSS bug cannot copy it to another machine. The key is not a token, and the tokens stay in memory. When IndexedDB fails, the key lives in memory, and the client sends no `dpop_jkt`.
 
 **Alternative.** A backend-for-frontend (BFF), which keeps tokens on a server and gives the browser only a cookie. This is the most secure pattern for browser apps (IETF draft "OAuth 2.0 for Browser-Based Applications"). It is a candidate for a second demo. The first demo stays a pure SPA, because it exercises the public-client features of Heimdall: PKCE, rotation, and reuse detection.
 
@@ -220,9 +223,10 @@ Status: **Approved** by the owner on 2026-10-19.
 
 | Screen | Shows |
 |---|---|
-| Signed out | "Sign in with Heimdall" button. |
-| Signed in | ID token claims, decoded, with the note "The library verified the signature." The access token expiry, as a countdown. |
+| Signed out | "Sign in with Heimdall" button, and "Sign in with a popup" (#42). The popup returns to the same redirect URI, and the page behind it stays. |
+| Signed in | ID token claims, decoded, with the note "The client library verified the signature." The access token expiry, as a countdown. |
 | User info | The response of `/userinfo`, with the scopes that released each claim. |
+| Orders | Added on 2026-12-16 (#43). The list from the sample API (`samples/Heimdall.SampleApi`). The demo gets a token for the API and sends it with a DPoP proof. |
 | Refresh | A "Refresh now" button. The page shows that the refresh token changed (the first 6 characters of a SHA-256 of each token, never the token). |
 | Theft demo | A "Replay the old refresh token" button. It sends the previous refresh token to `/token`. The page shows `invalid_grant`, then shows that the current refresh token also fails: Heimdall revoked the whole family. |
 | DPoP demo | Added on 2026-10-23 (#17). The key thumbprint, and a "Steal the current refresh token" button. It sends the current refresh token without a proof, as a thief without the key would. The page shows `invalid_dpop_proof`, then shows that the client still refreshes with its key: the stolen token is useless, and nothing is revoked. |
@@ -252,7 +256,7 @@ The tokens and the frame component are in `ui/projects/ui-kit`. Tenant branding 
 
 ### U15. Visual direction: Burning Bridge (superseded by U16)
 
-Status: **Superseded** on 2026-10-25 by U16. The text stays here as a record. It was **approved** by the owner on 2026-10-23. The owner drew the direction with Claude in Figma ("Heimdall · Burning Bridge"). The owner asked the build to go further than the Figma frames. The direction contract is in `.impeccable/surfaces/ui-projects-account.md`.
+Status: **Superseded** on 2026-10-25 by U16. The text stays here as a record. It was **approved** by the owner on 2026-10-23. The owner drew the direction with Claude in Figma ("Heimdall · Burning Bridge"). The owner asked the build to go further than the Figma frames.
 
 **Decision.**
 
@@ -311,9 +315,9 @@ Status: **Approved** by the owner on 2026-10-25. It replaces U15. The owner chos
 These items are not part of the first build. They are listed so that no page claims them:
 
 - RP-initiated logout (OpenID Connect `end_session_endpoint`, issue #40). Built on 2026-10-26, see U17.
-- An account picker for `prompt=select_account` (issue #41). It needs a session model with several accounts first.
+- An account picker for `prompt=select_account` (issue #41). Built on 2026-12-14, see U18.
 - A tenant display name. The pages show the host only, because no API returns a display name yet.
-- Registration, email verification, and password reset (threat model, out of scope). The login page has no "Forgot password" link until they exist. A link to a missing feature would break principle N8.
+- Registration, email verification, and password reset (issue #28). Built on 2026-12-15, see U19.
 
 ### U17. The sign-out pages carry no return address
 
@@ -329,8 +333,54 @@ Status: **Proposed** on 2026-10-26, built with issue #40. Claude asks the owner 
 |---|---|
 | `/account/logout` | "Sign out of Heimdall?" and a "Sign out" button. The note "To stay signed in, close this tab." Nothing ends until the click. |
 | `/account/logout`, failed call | "Heimdall did not sign you out. Check your connection, then try again." |
-| `/account/signed-out?logout=done` | "You are signed out". The next sign-in asks for the password. |
+| `/account/signed-out?logout=done` | "Account signed out". Other accounts can stay signed in. To use that account again, the user enters its password. |
 | `/account/signed-out` with no marker | The signed-out text of U4, as before. |
+
+### U18. Account picker, two-step sign-in, and sign-out choice
+
+Status: **Approved** by the owner on 2026-12-14, built with issue #41 from the approved [account picker design note](account-picker-design.md). It changes U4 ([DR-016](decisions/016-sign-in-in-two-steps.md)).
+
+**Decision.**
+
+| Page | Shown to the user |
+|---|---|
+| `/account/select-account` | Each account with "Signed in" or "Signed out". A signed-in account continues the request. A signed-out account opens its password step, and has "Forget". "Use another account" shows while fewer than five accounts are signed in. |
+| `/account/login`, email step | The email field and "Continue". The step calls no endpoint, so it cannot show whether an account exists. `login_hint` fills the field. |
+| `/account/login`, password step | "Enter your password", with "Change email" or "Switch account". |
+| `/account/login`, again | "Confirm it is you" with a fixed email, when the request asks a signed-in account for its password again. |
+| `/account/logout`, several accounts | One "Sign out" for each account, and "Sign out of all". After one account, the page stays and names it. The app gets no redirect while an account stays signed in. |
+| `/account/logout`, no account list | "Sign out of all accounts". |
+
+The picker passes an email to the login page in the navigation state, not in the URL (U4). `sign_in_sid` also names an account for `prompt=login` and `max_age`, when exactly one signed-in account fits the request.
+
+**Not built from the mockups.** The API gives no display name, no redirect host, and no sign-in time, so the pages show none. "Forgot password?" is on the password step (U19). The confirm page does not mark the account of the `id_token_hint` first: the sealed value of U17 does not give it to the page.
+
+### U19. Sign-up and reset pages
+
+Status: **Built** on 2026-12-15 from the approved [registration design note](registration-design.md) (DR-017). The pages follow the `Signup-*`, `Forgot-Password`, and `Reset-Password` mockups, with the changes below.
+
+| Page | Shown to the user |
+|---|---|
+| `/account/signup` | Three steps: details (name and email), email code, password. A list of the steps shows the current one. |
+| `/account/reset` | Three steps: email, email code, new password. It has no step list, as in the mockup. |
+| `/account/login` | "Create an account" on the email step, only when the tenant allows sign-up (`can_register` of `/session/v1/accounts`, D63). "Forgot password?" on the password step. |
+
+One component serves both paths. The route data `purpose` picks the texts and the endpoint. Both pages read only `request_id` from the URL (U4). A start gives one answer for every address (D59), so the page says "If an account exists" at reset and never shows whether one does. After the password step, the page sends the browser to the resume path, as the login page does.
+
+**Changes from the mockups.**
+
+| Mockup | Page | Reason |
+|---|---|---|
+| Terms and privacy checkbox | None | No terms exist. Decided in the design note (question 4). |
+| "Use a passkey instead" | None | The reset page sets a password. A passkey sign-in starts on the login page. |
+| "Sign out of all other devices" checkbox | None | A reset always ends every session (R9, D65). |
+| "Different from your old password" rule | None | Heimdall does not keep old hashes, and the user may not have the old password. |
+| Six separate code boxes | One field with `autocomplete="one-time-code"` and `inputmode="numeric"` | A single field takes a paste, an SMS or password-manager fill, and a screen reader. |
+| "Account ready" page | None | The page goes back to the app at once. |
+
+**Texts.** A wrong code, an expired code, and a used-up challenge have one text, because the server gives one answer (D59). A breached password and a failed check have their own texts, and the challenge stays (D67). When the challenge is gone, the page returns to the first step and says so. The new code can be requested after 60 seconds, which matches the limit of one email each minute (D61).
+
+**Accessibility (U12).** Each field has a label, a hint tied by `aria-describedby`, and an error text tied the same way. A problem moves focus to the error box. A step change moves focus to the first field. The rules list gives its state in text, not only in color or icon. The count of characters is hidden from screen readers, because the list already says if the length is enough.
 
 ## 4. Flows
 
@@ -386,7 +436,7 @@ sequenceDiagram
 | S2 | Done. `UiOptions`: `LoginPath = /account/login`, `ConsentPath = /account/consent`. | Configuration only. |
 | S3 | Done. `/authorize` error page: redirect to `/account/error?error={code}`. | Replaces the JSON body (U6). |
 | S4 | Done (D23). CORS for registered client origins on `/token`, `/revoke`, and `/userinfo`. The allowed origins are the origins of the client's redirect URIs. Never `*`. Discovery and JWKS allow any origin, because they are public. | Threat model, `/userinfo` CORS row. Needs its own threat model rows. |
-| S5 | OpenAPI document for `/session/v1` (issue #22). | For the typed client (U7). |
+| S5 | Done. OpenAPI document for `/session/v1` (issue #22). | For the typed client (U7). |
 | S6 | Done. `seed-dev` registers the demo SPA client. | Public client, redirect URI `https://demo.localhost:4300/callback`. |
 
 ## 6. Testing
@@ -405,6 +455,8 @@ sequenceDiagram
 - `ui/` builds with the Angular CLI. The .NET build does not build Angular.
 - Development: `ng build account --watch` writes to `src/Heimdall.Api/wwwroot/account/`, which git ignores. Heimdall serves it on `https://acme.localhost:7200/account/`, so the pages run on the real tenant origin with the real cookies and CSP.
 - The demo SPA runs with `ng serve demo` on `https://demo.localhost:4300`. It is a separate origin by design.
+- The Orders screen needs the sample API: `dotnet run --project samples/Heimdall.SampleApi`, on `https://localhost:4301`. Accept its certificate, or trust it with `dotnet dev-certs https --trust`.
+- Run `seed-dev` again on an older database. It adds the sample API to `demo-spa`.
 - Node.js: the Angular CLI needs 22.22.3 or later, or 24.15.0 or later. `ui/.nvmrc` names 24, and CI reads it.
 - CI: a new job installs, audits, lints, tests, and builds `ui/`, then runs the Playwright tests against Heimdall.
 - Release: a container build copies the `account` bundle into `wwwroot`. The deployment work in Phase 4 decides the image.
@@ -425,8 +477,8 @@ These rows go into `docs/threat-model.md` when the owner approves this design:
 
 ## 9. Open questions for the owner
 
-1. Approve U14, or change it. U1 to U12 and U16 are approved. U15 replaced U13 on 2026-10-23. U16 replaced U15 on 2026-10-25.
-2. Decided on 2026-10-19: the demo SPA uses `angular-auth-oidc-client` (U9).
+1. Approve U14 and U17, or change them.
+2. Decided on 2026-10-19: the demo SPA uses `angular-auth-oidc-client` (U9). Changed on 2026-12-16 (DR-025).
 3. Build a BFF demo later (U10, alternative)?
 4. Decided on 2026-10-19: the account pages and the demo SPA are built in parallel. The demo SPA cannot finish a sign-in until S1 to S4 exist.
 
@@ -434,5 +486,50 @@ These rows go into `docs/threat-model.md` when the owner approves this design:
 
 - Tenant branding (Phase 3): tokens in `ui-kit` change; components do not.
 - The admin portal: a third application in the same workspace, on a platform origin, with its own CSP.
-- WebAuthn and passkeys (Phase 3): new states on the login page.
 - If static hosting moves to a CDN, the nonce must come from an edge function or move to hashes.
+
+### U20. Apps with access, and the more-access consent page
+
+Status: **Built** on 2026-12-16 from the approved [consent design note](consent-design.md) (DR-018, D68 to D77). The pages follow the `Edge-NewScopes` and `Portal-Apps` mockups.
+
+| Page | Shown to the user |
+|---|---|
+| `/account/consent` for a first request | As before. The note under the buttons says that Heimdall remembers an Allow, with a link to `/account/apps`. |
+| `/account/consent` when `already_allowed` is not empty | The title is "{client} asks for more access". The "New" list shows only the scopes that need a decision. "Already allowed (n)" is a closed list. The note says that a denial keeps the old access. |
+| `/account/apps` | One list for each signed-in account of the browser. Each app shows its name, its client ID, the allow date, its scopes, and "Remove access". The page names the account only when the browser holds more than one. |
+| `/account/select-account` | A link "Apps with access" next to "Sign out". |
+
+"Remove access" works at once, with no confirm step (D74). The app only asks again. The page calls `POST /session/v1/consents/revoke` with the `sid` of the account and the `client_id`, then reads the list again.
+
+**Changes from the mockups.**
+
+| Mockup | Page | Reason |
+|---|---|---|
+| The portal frame with a side menu | The card of the other account pages | The portal does not exist yet (#33). Decided in the design note (C7). |
+| "Returns to {host}" and "Device sign-in" in each row | None | The consents API does not give a redirect host or a grant type. |
+| The account row with "Switch" on the consent page | None | The consent page of U5 has no account row. The picker (U18) comes before it when several accounts are live. |
+| "Recent activity" and the other menu items | None | They come with the portal. |
+
+**Accessibility (U12).** Each "Remove access" button has the label "Remove access for {app}". The scope chips are a list with a label. "Already allowed" is a native `details` element, so the keyboard and screen readers work with no script. A failed removal shows the problem box with `role="alert"`. The account heading is visually hidden when only one account is listed.
+
+**Tests.** Browser tests (#72) and accessibility tests (#73) cover these pages. Dark mode of both pages follows the kit tokens, and the dark mockups were not compared.
+
+## Passkeys (#31)
+
+| Page | Change |
+|---|---|
+| `/account/login` | "Use a passkey" on the email step and on "Confirm it is you". On "Confirm it is you", the passkey must belong to the named account (D90). |
+| `/account/passkeys` | Lists, adds, and removes the passkeys of each signed-in account. The account picker and `/account/apps` link to it. |
+
+A change needs a recent sign-in (D85). When Heimdall asks for one, `/account/passkeys` takes the password on the page and signs that account in again. The pages use the JSON forms of the browser (`parseCreationOptionsFromJSON`). A browser without them shows no passkey button.
+
+**Changes from the mockups.**
+
+| Mockup | Page | Reason |
+|---|---|---|
+| `MFA-Passkey`: a "Use your passkey" screen with a waiting state | No screen. The button opens the prompt of the browser. | A passkey is a full sign-in, not a second step (D79). |
+| `Portal-Security`: a portal with a side menu | The ledger card | The account portal is not built (#32). |
+| "Two-step sign-in", authenticator app, recovery codes | None | Heimdall has no second factor. |
+| "Rename" | None | The design note has no rename. The user removes the passkey and adds it again. |
+| "This device" mark | None | Heimdall cannot know which device holds a passkey. |
+| "Last used 2 days ago" | A full date | The other pages show full dates. |

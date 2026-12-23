@@ -1,9 +1,9 @@
-import { HttpClient, HttpContext, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
+import { HeimdallClient } from 'heimdall-client';
 import { firstValueFrom } from 'rxjs';
 import { DEMO_CLIENT_ID } from '../auth/auth.config';
 import { HeimdallDiscovery } from '../auth/discovery';
-import { NO_DPOP } from '../auth/dpop';
 import { fingerprint } from '../auth/fingerprint';
 
 /** What Heimdall answered to one refresh request. */
@@ -58,6 +58,7 @@ export interface StealDemoResult {
 export class TheftDemo {
   private readonly http = inject(HttpClient);
   private readonly discovery = inject(HeimdallDiscovery);
+  private readonly client = inject(HeimdallClient);
 
   async run(previousToken: string, currentToken: string): Promise<TheftDemoResult> {
     const { token_endpoint } = await this.discovery.endpoints();
@@ -105,9 +106,11 @@ export class TheftDemo {
     try {
       const response = await firstValueFrom(
         this.http.post(tokenEndpoint, body.toString(), {
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            ...(attacker ? {} : { DPoP: await this.client.dpopProof('POST', tokenEndpoint) }),
+          },
           observe: 'response',
-          context: new HttpContext().set(NO_DPOP, attacker),
         }),
       );
       // The response body holds new tokens. The demo drops them: the attacker's tokens

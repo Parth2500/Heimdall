@@ -21,6 +21,8 @@ namespace Heimdall.Infrastructure.Development;
 /// <param name="SpaClientId">The public client of the demo SPA.</param>
 /// <param name="SpaCreated">True when this run registered the demo SPA client.</param>
 /// <param name="HuginnClientSecret">The Huginn client's secret when this run registered it, else null.</param>
+/// <param name="SecondUserEmail">The second development user. It lets a browser hold two accounts (D55).</param>
+/// <param name="SecondUserPassword">The second user's password when this run created the user, else null.</param>
 public sealed record SeedResult(
     bool Created,
     string TenantHost,
@@ -34,7 +36,9 @@ public sealed record SeedResult(
     string? UserPassword,
     string SpaClientId,
     bool SpaCreated,
-    string? HuginnClientSecret);
+    string? HuginnClientSecret,
+    string SecondUserEmail,
+    string? SecondUserPassword);
 
 /// <summary>
 /// Creates one tenant, a confidential client, the demo SPA client, a user, and the tenant's first signing key for
@@ -48,9 +52,15 @@ public sealed class DevelopmentSeeder
     public const string ClientId = "demo-service";
     public const string Audience = "https://api.acme.localhost";
     public const string UserEmail = "alice@acme.localhost";
+    public const string SecondUserEmail = "bob@acme.localhost";
 
     /// <summary>The demo SPA in <c>ui/projects/demo</c> (frontend-design.md, U9 and S6).</summary>
     public const string SpaClientId = "demo-spa";
+
+    /// <summary>The sample API that the demo SPA calls (#43).</summary>
+    public const string SampleApiAudience = "https://localhost:4301";
+
+    private static readonly string[] SpaScopes = ["openid", "email", "offline_access", "orders.read"];
     public const string SpaRedirectUri = "https://demo.localhost:4300/callback";
 
     /// <summary>Where the demo SPA gets the browser back after a sign-out at Heimdall (D32).</summary>
@@ -122,7 +132,8 @@ public sealed class DevelopmentSeeder
             (tenantId, secret) = await CreateTenantAndClientAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        var userPassword = await EnsureUserAsync(tenantId, cancellationToken).ConfigureAwait(false);
+        var userPassword = await EnsureUserAsync(tenantId, UserEmail, cancellationToken).ConfigureAwait(false);
+        var secondUserPassword = await EnsureUserAsync(tenantId, SecondUserEmail, cancellationToken).ConfigureAwait(false);
         var spaCreated = await EnsureSpaClientAsync(tenantId, cancellationToken).ConfigureAwait(false);
         var huginnSecret = await EnsureHuginnClientAsync(tenantId, cancellationToken).ConfigureAwait(false);
 
@@ -146,13 +157,15 @@ public sealed class DevelopmentSeeder
             userPassword,
             SpaClientId,
             spaCreated,
-            huginnSecret);
+            huginnSecret,
+            SecondUserEmail,
+            secondUserPassword);
     }
 
-    /// <summary>Creates the development user when it is missing. Returns its new password, or null.</summary>
-    private async Task<string?> EnsureUserAsync(Guid tenantId, CancellationToken cancellationToken)
+    /// <summary>Creates a development user when it is missing. Returns its new password, or null.</summary>
+    private async Task<string?> EnsureUserAsync(Guid tenantId, string email, CancellationToken cancellationToken)
     {
-        if (await _users.FindByEmailAsync(tenantId, User.NormalizeEmail(UserEmail), cancellationToken).ConfigureAwait(false) is not null)
+        if (await _users.FindByEmailAsync(tenantId, User.NormalizeEmail(email), cancellationToken).ConfigureAwait(false) is not null)
         {
             return null;
         }
@@ -160,7 +173,7 @@ public sealed class DevelopmentSeeder
         // 24 random bytes give a 32-character password, inside the D14 length limits.
         var password = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(24));
         var hash = await _hasher.HashAsync(password, cancellationToken).ConfigureAwait(false);
-        _users.Add(User.Create(Guid.CreateVersion7(), tenantId, UserEmail, hash, _time.GetUtcNow()));
+        _users.Add(User.Create(Guid.CreateVersion7(), tenantId, email, hash, _time.GetUtcNow()));
         await _users.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return password;
     }
@@ -175,12 +188,13 @@ public sealed class DevelopmentSeeder
         {
             // A database from an older seed gets the sign-out URIs too.
             existing.UpdateLogoutUris([SpaPostLogoutRedirectUri], null);
+            existing.UpdateAccess(SpaScopes, [SampleApiAudience]);
             await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return false;
         }
 
-        // A public client: no secret, PKCE on every request, and refresh tokens that rotate (U9). It has no audience,
-        // so its access tokens are for /userinfo only (D22). Consent is off, so a reload of the demo gets a new code
+        // A public client: no secret, PKCE on every request, and refresh tokens that rotate (U9). Its default
+        // audience is the sample API. For /userinfo it names that endpoint as the resource (D22). Consent is off, so a reload of the demo gets a new code
         // with no page while the session is valid (U10).
         var client = Client.Create(
             Guid.CreateVersion7(),
@@ -189,11 +203,12 @@ public sealed class DevelopmentSeeder
             "Heimdall demo SPA",
             ClientType.Public,
             [GrantType.AuthorizationCode, GrantType.RefreshToken],
-            ["openid", "email", "offline_access"],
+            SpaScopes,
             [SpaRedirectUri],
             requireConsent: false,
             overrides: null,
-            _time.GetUtcNow());
+            _time.GetUtcNow(),
+            allowedAudiences: [SampleApiAudience]);
         client.UpdateLogoutUris([SpaPostLogoutRedirectUri], null);
         client.Approve();
 

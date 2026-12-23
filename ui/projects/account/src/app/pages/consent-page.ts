@@ -47,7 +47,15 @@ type State =
             }
             @case ('ready') {
               @if (prompt(); as p) {
-                <h1 class="hd-title">Allow {{ p.client_name }} to use your account?</h1>
+                @if (p.already_allowed.length > 0) {
+                  <h1 class="hd-title">{{ p.client_name }} asks for more access</h1>
+                  <p class="hd-subtitle">
+                    You allowed {{ p.client_name }} before. It now asks for
+                    {{ countWords(p.scopes.length) }}. Your earlier choices stay as they are.
+                  </p>
+                } @else {
+                  <h1 class="hd-title">Allow {{ p.client_name }} to use your account?</h1>
+                }
               }
             }
           }
@@ -79,7 +87,13 @@ type State =
           @case ('ready') {
             @if (prompt(); as p) {
               <section aria-labelledby="asks">
-                <h2 class="hd-heading" id="asks">{{ p.client_name }} asks for these scopes:</h2>
+                <h2 class="hd-heading" [class.new-heading]="p.already_allowed.length > 0" id="asks">
+                  @if (p.already_allowed.length > 0) {
+                    New
+                  } @else {
+                    {{ p.client_name }} asks for these scopes:
+                  }
+                </h2>
                 <ul class="scopes">
                   @for (scope of p.scopes; track scope) {
                     <li>
@@ -94,6 +108,21 @@ type State =
                     </li>
                   }
                 </ul>
+                @if (p.already_allowed.length > 0) {
+                  <details class="allowed">
+                    <summary>Already allowed ({{ p.already_allowed.length }})</summary>
+                    <ul class="scopes scopes--quiet">
+                      @for (scope of p.already_allowed; track scope) {
+                        <li>
+                          <code class="scope-name">{{ scope }}</code>
+                          <span>{{
+                            textFor(scope) ?? 'Use a permission that Heimdall does not describe.'
+                          }}</span>
+                        </li>
+                      }
+                    </ul>
+                  </details>
+                }
               </section>
 
               <dl class="hd-fact">
@@ -132,7 +161,12 @@ type State =
                 </button>
               </div>
               <p class="hd-small hd-muted">
-                Heimdall asks again next time. It does not save this choice yet.
+                @if (p.already_allowed.length > 0) {
+                  If you deny, {{ p.client_name }} keeps only the access that you allowed before.
+                } @else {
+                  Heimdall remembers an Allow. You can remove it later under
+                  <a class="hd-link" href="/account/apps">Apps with access</a>.
+                }
               </p>
             }
           }
@@ -157,6 +191,29 @@ type State =
       border-bottom: 1px solid var(--hd-line);
       font-size: var(--hd-text-body);
       line-height: 1.45;
+    }
+
+    .new-heading {
+      color: var(--hd-link);
+      font-size: 0.8125rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .allowed {
+      padding-block: var(--hd-3);
+      border-bottom: 1px solid var(--hd-line);
+    }
+
+    .allowed summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--hd-muted);
+    }
+
+    .scopes--quiet {
+      border-top: 0;
+      margin-top: var(--hd-2);
     }
 
     .scope-name {
@@ -196,6 +253,12 @@ export class ConsentPage {
   protected prompt(): ConsentPrompt | null {
     const s = this.state();
     return s.kind === 'ready' ? s.prompt : null;
+  }
+
+  /** "one more thing", "two more things" (the mockup writes the number as a word). */
+  protected countWords(n: number): string {
+    const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+    return `${n < words.length ? words[n] : n} more ${n === 1 ? 'thing' : 'things'}`;
   }
 
   protected textFor(scope: string): string | null {

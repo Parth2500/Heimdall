@@ -15,7 +15,7 @@ internal sealed class TokenFamilyConfiguration : IEntityTypeConfiguration<TokenF
         {
             t.HasCheckConstraint(
                 "ck_token_families_revoked_reason",
-                "revoked_reason IS NULL OR revoked_reason IN ('reuse_detected', 'user_logout', 'admin', 'user_disabled', 'consent_removed')");
+                "revoked_reason IS NULL OR revoked_reason IN ('reuse_detected', 'user_logout', 'admin', 'user_disabled', 'consent_removed', 'password_reset')");
             t.HasCheckConstraint("ck_token_families_idle", "idle_expires_at <= absolute_expires_at");
             t.HasCheckConstraint("ck_token_families_dpop_key", "dpop_key_thumbprint IS NULL OR length(dpop_key_thumbprint) = 43");
             t.HasCheckConstraint("ck_token_families_sid", "sid IS NULL OR length(sid) = 22");

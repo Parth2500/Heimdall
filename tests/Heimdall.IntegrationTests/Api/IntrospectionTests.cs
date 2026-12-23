@@ -35,9 +35,10 @@ public sealed class IntrospectionTests
         }
     }
 
-    private async Task<Flow> SetUpAsync(params string[] resourceAudiences)
+    private Task<Flow> SetUpAsync(params string[] resourceAudiences) => SetUpAsync(new HeimdallApiFactory(_postgres), resourceAudiences);
+
+    private static async Task<Flow> SetUpAsync(HeimdallApiFactory api, params string[] resourceAudiences)
     {
-        var api = new HeimdallApiFactory(_postgres);
         var tenant = await api.AddTenantAsync();
         var webApp = await api.AddWebClientAsync(tenant, audiences: [Api]);
         await api.AddUserAsync(tenant, Email, Password);
@@ -90,6 +91,31 @@ public sealed class IntrospectionTests
         var response = await flow.Http.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
         return (response.StatusCode, text.Length > 0 ? JsonDocument.Parse(text).RootElement : default, response);
+    }
+
+    [DockerFact]
+    public async Task Introspection_is_limited_for_each_authenticated_client()
+    {
+        var api = new HeimdallApiFactory(_postgres);
+        api.Settings["Heimdall:RateLimits:ClientIntrospection:PermitLimit"] = "2";
+        await using var flow = await SetUpAsync(api);
+        var impostor = flow with { Tenant = flow.Tenant with { ClientSecret = "wrong-secret" } };
+
+        // Wrong secrets with the client's ID take nothing from its budget.
+        for (var i = 0; i < 4; i++)
+        {
+            var (refused, _, _) = await IntrospectAsync(impostor, "unknown-token");
+            Assert.Equal(HttpStatusCode.Unauthorized, refused);
+        }
+
+        var (first, _, _) = await IntrospectAsync(flow, "unknown-token");
+        var (second, _, _) = await IntrospectAsync(flow, "unknown-token");
+        var (third, _, response) = await IntrospectAsync(flow, "unknown-token");
+
+        Assert.Equal(HttpStatusCode.OK, first);
+        Assert.Equal(HttpStatusCode.OK, second);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third);
+        Assert.NotNull(response.Headers.RetryAfter?.Delta);
     }
 
     [DockerFact]

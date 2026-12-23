@@ -19,12 +19,12 @@ namespace Heimdall.Api.Endpoints;
 internal static partial class UserInfoApiEndpoint
 {
     public static void Map(IEndpointRouteBuilder app) =>
-        app.MapMethods(UserInfoEndpoint.Path, [HttpMethods.Get, HttpMethods.Post], HandleAsync);
+        app.MapMethods(UserInfoEndpoint.Path, [HttpMethods.Get, HttpMethods.Post], HandleAsync).RequireRateLimiting(RateLimits.UserInfoPolicy);
 
     /// <summary>The algorithms that a DPoP proof may use (D25). The DPoP challenge names them.</summary>
     private static readonly string DpopChallenge = $"DPoP algs=\"{string.Join(' ', DpopAlgorithms.Supported)}\"";
 
-    private static async Task HandleAsync(HttpContext context, UserInfoService userInfo, ILoggerFactory loggers)
+    private static async Task HandleAsync(HttpContext context, UserInfoService userInfo, ClientRateLimiter limiter, ILoggerFactory loggers)
     {
         var logger = loggers.CreateLogger(typeof(UserInfoApiEndpoint));
         OAuthResponses.NoStore(context.Response);
@@ -57,12 +57,24 @@ internal static partial class UserInfoApiEndpoint
             return;
         }
 
-        var request = new UserInfoRequest(credentials.Token, credentials.Scheme, context.Request.Method, proofs.Count == 1 ? proofs[0] ?? string.Empty : null);
-        var result = await userInfo.GetAsync(TenantResolutionMiddleware.GetRequestContext(context), request, context.RequestAborted)
+        var requestContext = TenantResolutionMiddleware.GetRequestContext(context);
+        var request = new UserInfoRequest(
+            credentials.Token,
+            credentials.Scheme,
+            context.Request.Method,
+            proofs.Count == 1 ? proofs[0] ?? string.Empty : null,
+            (clientId, userId) => limiter.TryAcquireSubject(requestContext.Tenant.Id, clientId, userId));
+        var result = await userInfo.GetAsync(requestContext, request, context.RequestAborted)
             .ConfigureAwait(false);
         if (!result.IsSuccess)
         {
             LogRejected(logger, result.Error.Code, result.Error.AuditDetail ?? string.Empty);
+            if (result.Error.Code == OAuthError.RateLimitedCode)
+            {
+                await RateLimits.WriteRejectedAsync(context, limiter.SubjectWindow).ConfigureAwait(false);
+                return;
+            }
+
             var status = result.Error.Code == UserInfoService.InsufficientScopeCode
                 ? StatusCodes.Status403Forbidden
                 : StatusCodes.Status401Unauthorized;
@@ -73,7 +85,7 @@ internal static partial class UserInfoApiEndpoint
         var claims = result.Value;
         context.Response.StatusCode = StatusCodes.Status200OK;
         await context.Response.WriteAsJsonAsync(
-            new ClaimsBody(claims.Subject, claims.Email, claims.EmailVerified),
+            new ClaimsBody(claims.Subject, claims.Email, claims.EmailVerified, claims.Name),
             context.RequestAborted).ConfigureAwait(false);
     }
 
@@ -118,5 +130,6 @@ internal static partial class UserInfoApiEndpoint
     private sealed record ClaimsBody(
         [property: JsonPropertyName("sub")] string Subject,
         [property: JsonPropertyName("email"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Email,
-        [property: JsonPropertyName("email_verified"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? EmailVerified);
+        [property: JsonPropertyName("email_verified"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? EmailVerified,
+        [property: JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name);
 }

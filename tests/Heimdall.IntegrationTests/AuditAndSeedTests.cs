@@ -88,6 +88,8 @@ public sealed class AuditAndSeedTests
         Assert.Equal(SigningKeyStatus.Active, second.KeyStatus);
         Assert.NotNull(first.UserPassword);
         Assert.Null(second.UserPassword);
+        Assert.NotNull(first.SecondUserPassword);
+        Assert.Null(second.SecondUserPassword);
         Assert.True(first.SpaCreated);
         Assert.False(second.SpaCreated);
         Assert.NotNull(first.HuginnClientSecret);

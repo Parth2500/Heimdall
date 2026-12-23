@@ -1,6 +1,6 @@
 # Heimdall UI
 
-One Angular workspace (U1 in `docs/frontend-design.md`). It holds the `account` application (the Heimdall login, consent, error, and signed-out pages), the `demo` application (a sample client), and the `ui-kit` library (design tokens and the page frame, U13).
+One Angular workspace (U1 in `docs/frontend-design.md`). It holds the `account` application (the Heimdall login, consent, error, and signed-out pages), the `demo` application (a sample client), the `client` library (the Heimdall browser library, not on npm yet), and the `ui-kit` library (design tokens and the page frame, U16).
 
 ## Setup
 
@@ -32,4 +32,4 @@ pnpm install --frozen-lockfile --ignore-scripts
 
 | Override                            | Reason                                                                                                                                                                                                                               | Remove when                                                     |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| `vite` 8.3.4 under `@angular/build` | `@angular/build` 22.2.3 pins `vite` 8.3.0, which has six advisories (GHSA-9jrq-w75r-8gcw, GHSA-rq7h-c2jc-7f22, GHSA-vfpm-58rq-9qcg, GHSA-r825-w8mm-5pxw, GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv). They affect the dev server only. | A release of `@angular/build` depends on `vite` 8.3.3 or later. |
+| `vite` 8.3.8 everywhere | `@angular/build` 22.2.3 pins `vite` 8.3.0, and `vitest` can resolve to it. Versions from 8.3.0 to 8.3.6 have a critical advisory (GHSA-p4f5-76q4-ffq7), and older ones have others. They affect the development server only. | `@angular/build` depends on `vite` 8.3.7 or later. |

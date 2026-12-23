@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { HeimdallClient } from 'heimdall-client';
 import { HeimdallDiscovery } from '../auth/discovery';
 import { RefreshAttempt, TheftDemo, stealVerdictOf, verdictOf } from './theft-demo';
 
@@ -58,6 +59,7 @@ describe('TheftDemo', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: HeimdallClient, useValue: { dpopProof: () => Promise.resolve('proof') } },
         {
           provide: HeimdallDiscovery,
           useValue: { endpoints: () => Promise.resolve({ token_endpoint: TOKEN_ENDPOINT }) },
@@ -81,10 +83,12 @@ describe('TheftDemo', () => {
     expect(replayBody.get('refresh_token')).toBe('RT1');
     expect(replayBody.get('client_id')).toBe('demo-spa');
     expect(replayBody.has('client_secret')).toBe(false);
+    expect(replay.request.headers.has('DPoP')).toBe(false);
     replay.flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
 
     const current = await vi.waitFor(() => http.expectOne(TOKEN_ENDPOINT));
     expect(new URLSearchParams(current.request.body as string).get('refresh_token')).toBe('RT2');
+    expect(current.request.headers.get('DPoP')).toBe('proof');
     current.flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
 
     const result = await run;

@@ -44,6 +44,12 @@ updates:
       # not on its own. Patch and minor updates still come.
       - dependency-name: "library/node"
         update-types: ["version-update:semver-major"]
+      # Heimdall runs on .NET 10 LTS, and global.json pins the SDK. An image of a new major fails the build (#124).
+      # Patch and minor updates still come.
+      - dependency-name: "dotnet/sdk"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet/aspnet"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /ui
     schedule:
