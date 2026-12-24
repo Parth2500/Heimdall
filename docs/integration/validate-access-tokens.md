@@ -177,7 +177,27 @@ app.MapGet("/orders", () => Results.Ok()).RequireAuthorization("orders.read");
 
 It does checks 1 to 9. A DPoP-bound token needs the `DPoP` scheme and a proof. A token with no key is a bearer token.
 
-The package keeps used proofs in the memory of one server. On more than one server, a captured proof can work once on each server, for up to 60 seconds.
+By default, the package keeps used proofs in the memory of one server. On more than one server, a captured proof can then work once on each server, until its time window ends. To prevent this, register an `IDpopReplayStore` that all servers share. This example uses Redis and the `StackExchange.Redis` package:
+
+```csharp
+builder.Services.AddSingleton<IConnectionMultiplexer>(ConnectionMultiplexer.Connect("redis.internal:6379"));
+builder.Services.AddSingleton<IDpopReplayStore, RedisReplayStore>();
+
+public sealed class RedisReplayStore(IConnectionMultiplexer redis) : IDpopReplayStore
+{
+    // SET with NX and an expiry: one atomic command.
+    public Task<bool> TryUseAsync(string proofId, TimeSpan lifetime, CancellationToken cancellationToken) =>
+        redis.GetDatabase().StringSetAsync("dpop:" + proofId, "1", lifetime, When.NotExists);
+}
+```
+
+Your store must obey these rules:
+
+- Add the proof in one atomic operation. A read before the write lets two servers accept the same proof. `IDistributedCache` has no atomic add, so do not use it.
+- Keep each proof for at least `lifetime`. A Redis server that evicts keys early can accept a proof again. Set its `maxmemory-policy` to `noeviction`.
+- Throw an exception when the store cannot answer. The request then fails with an unhandled exception, normally a `500`. The client does not get `invalid_token`, because its token is good. Never return `true` in that case.
+
+The package calls the store only after every other check passes. The store can have any service lifetime.
 
 The package compares `htu` with the scheme and host of the request. Behind a proxy, set up forwarded headers for your proxy only. Without them, the package refuses every proof.
 
