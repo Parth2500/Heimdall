@@ -1,6 +1,6 @@
 # Operations runbook
 
-This runbook is for the operator of a Heimdall deployment. It covers the database roles, migrations, signing keys, the background jobs, and every configuration section. The security reasons are in the [threat model](threat-model.md). The tables and statements are in the [schema design](schema-design.md).
+This runbook is for the operator of a Heimdall deployment. It covers the database roles, migrations, admin commands, signing keys, the background jobs, and every configuration section. The security reasons are in the [threat model](threat-model.md). The tables and statements are in the [schema design](schema-design.md).
 
 ## Parts of a deployment
 
@@ -61,6 +61,80 @@ CI checks the migrations on each pull request:
 - The `rolling-update` job runs the integration tests of the base branch against the new migrations (`tools/ci/rolling-update.sh <base commit>`). It covers only what those tests use. It does not cover data that an existing database already holds.
 
 A new tenant-owned table needs the grants and the row-level security policies in its migration. A test (`RowLevelSecurityTests`) fails the build when a tenant-owned table has no policy.
+
+## Admin commands
+
+The server image has commands to create a tenant, register a client, rotate a client secret, and disable or enable a user. Each command writes an audit event in the same transaction as its change (D92). The commands need no signing key, so they also run before a production key store exists.
+
+Run a command with the application connection string:
+```
+docker run --rm --log-driver none -e ConnectionStrings__Heimdall="<connection string>" heimdall <command>
+```
+Locally: `dotnet run --project src/Heimdall.Api -- <command>`.
+
+`register-client` and `rotate-secret` print a secret once, to standard output. `--log-driver none` keeps it out of the container log. Do not run them in a CI job that stores its output. Logs and errors go to standard error.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The command is done. |
+| 1 | Heimdall refused the command. Nothing changed. |
+| 2 | The arguments are wrong. Nothing changed. |
+| Other | The program failed, for example because the database did not answer. Check the audit log before you run the command again. |
+
+### Create a tenant
+
+```
+create-tenant <host> <name> [--close-registration]
+```
+1. Point the DNS name and the TLS certificate of the host to the proxy.
+2. Run the command. The tenant gets the default lifetimes. Sign-up is open unless you use `--close-registration` (D63).
+3. Wait. A running server creates the first signing key, then the key waits one publish wait. Token issuance starts after about 12 minutes with the default settings.
+
+### Register a client
+
+```
+register-client <tenant host> <client_id> --name <name> --type public|confidential --grant <grant>...
+```
+| Option | Meaning |
+|---|---|
+| `--grant` | `authorization_code`, `client_credentials`, or `refresh_token`. Repeat it for each grant. |
+| `--scope`, `--redirect-uri`, `--audience` | One value each. Repeat the option for more values. |
+| `--post-logout-redirect-uri`, `--backchannel-logout-uri` | The sign-out URIs (D32, D34). |
+| `--resource-audience` | An audience that the client serves as an API, for introspection (D37). |
+| `--jwks-file` | A file with the public keys of a `private_key_jwt` client (D46). The client then gets no secret. |
+| `--no-consent` | The users see no consent page. Use it only for your own apps. |
+| `--require-dpop`, `--require-par` | Every token request needs a DPoP proof (D24). Every authorization request goes through PAR (D43). |
+
+Example for a browser app:
+```
+register-client acme.example.com web-app --name "Web app" --type public --grant authorization_code --grant refresh_token --scope openid --scope offline_access --redirect-uri https://app.example.com/callback
+```
+The client is active at once (D93). Running servers accept it within one server cache lifetime (1 minute by default).
+
+### Rotate a client secret
+
+```
+rotate-secret <tenant host> <client_id> [--overlap <d.hh:mm:ss>]
+```
+1. Run the command. The old secret stays valid for the overlap: 1 day by default, 30 days at most (D94).
+2. Wait one server cache lifetime (1 minute by default). Running servers then accept the new secret.
+3. Give the new secret to the client before the overlap ends.
+
+For a leaked secret, use `--overlap 00:00:00`. Every older secret ends within one server cache lifetime. The client cannot authenticate until it has the new secret.
+
+A client can have two valid secrets. Heimdall refuses another rotation until the older one ends. If you lost the new secret, use `--overlap 00:00:00`.
+
+### Disable and enable a user
+
+```
+disable-user <tenant host> <email or user ID>
+enable-user <tenant host> <email or user ID>
+```
+`disable-user` ends every session, token family, and unused code of the user, and queues the back-channel logouts (D95). An access token still works at a resource server that checks it offline, until it expires (5 minutes by default). `enable-user` lets the user sign in again. The old sessions and tokens stay ended.
+
+### Find the record of a change
+
+The event types are `tenant.created`, `client.registered`, `client.secret_rotated`, `user.disabled`, and `user.enabled`. The correlation ID starts with `cli-` and the command name. The event does not name the person, because all operators use one database login. Keep that record in the platform that starts the container.
 
 ## Signing keys
 

@@ -1,3 +1,4 @@
+using Heimdall.Application.Administration;
 using Heimdall.Application.Alerts;
 using Heimdall.Application.Audit;
 using Heimdall.Application.Authorization;
@@ -99,6 +100,7 @@ public static class DependencyInjection
         services.AddScoped<IClientAssertionReplayStore, EfClientAssertionReplayStore>();
         services.TryAddSingleton(new PurgeOptions());
         services.AddScoped<DataPurger>();
+        services.AddScoped<IAdministrationStore, EfAdministrationStore>();
         services.AddScoped<DevelopmentSeeder>();
         return services;
     }
