@@ -131,15 +131,23 @@ builder.Services.AddHeimdallInfrastructure(
         ?? provider.GetRequiredService<IConfiguration>().GetConnectionString("Heimdall")
         ?? throw new InvalidOperationException("The connection string 'ConnectionStrings:Heimdall' is not set."));
 
-// The development key file holds plain private keys. It is allowed only in Development. No production key store
-// (Key Vault or KMS) exists yet, so the server does not start in any other environment. See the check after Build.
+// D97: with a master key, the signing keys are encrypted in the database. The development key file holds plain private
+// keys, so it is allowed only in Development. Any other environment does not start without a master key. See the check
+// after Build.
 builder.Services.AddSingleton<IKeyMaterialStore>(provider =>
 {
+    var keyStore = new KeyStoreOptions();
+    provider.GetRequiredService<IConfiguration>().GetSection(KeyStoreOptions.SectionName).Bind(keyStore);
+    if (!string.IsNullOrWhiteSpace(keyStore.MasterKeyPath))
+    {
+        return EncryptedKeyStore.FromFiles(keyStore);
+    }
+
     var environment = provider.GetRequiredService<IHostEnvironment>();
     if (!environment.IsDevelopment())
     {
         throw new InvalidOperationException(
-            "No key store is configured for this environment. The development key file runs only in Development.");
+            "No key store is configured for this environment. Set Heimdall:KeyStore:MasterKeyPath. The development key file runs only in Development.");
     }
 
     var path = provider.GetRequiredService<IConfiguration>()[$"{SigningKeyOptions.SectionName}:DevelopmentKeyFile"]

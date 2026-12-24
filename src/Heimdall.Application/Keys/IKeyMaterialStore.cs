@@ -1,14 +1,14 @@
 namespace Heimdall.Application.Keys;
 
-/// <param name="PrivateKeyRef">The store's reference to the private key. It is not key material.</param>
+/// <param name="PrivateKeyRef">The store's reference to the private key. It is never a plain key: it names a key in the store, or it is the encrypted key.</param>
 /// <param name="N">The RSA modulus, base64url.</param>
 /// <param name="E">The RSA public exponent, base64url.</param>
 public sealed record CreatedKeyMaterial(string PrivateKeyRef, string N, string E);
 
 /// <summary>
-/// Holds private signing keys: Key Vault or KMS on deployment, the development key file locally.
+/// Holds private signing keys: encrypted in the database on deployment (D97), the development key file locally.
 /// The private key never leaves the store. Heimdall sends the bytes to sign and gets the signature back.
-/// This matches a non-exportable key in Key Vault or KMS, so the signing code does not change on deployment.
+/// This matches a non-exportable key in Key Vault or KMS, so one of them can replace the store later.
 /// </summary>
 public interface IKeyMaterialStore
 {

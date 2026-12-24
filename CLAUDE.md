@@ -56,7 +56,7 @@ Dependencies point inward only. Domain must never import EF Core. `LayerRulesTes
 - Name: Heimdall. Repo `heimdall-idp`, namespaces `Heimdall.*`.
 - Depth (security rigor) and breadth (features) both matter, phased over time.
 - Time is not a constraint; learning is the goal.
-- Deployment target (decided 2026-12-24, DR-028): one Linux server with Docker Compose behind a Cloudflare Tunnel, see `deploy/` and `docs/deploy-cloudflare.md`. The code stays cloud-agnostic. The key store (#34) is open; Azure Key Vault is an option, which would double as AZ-204 practice.
+- Deployment target (decided 2026-12-24, DR-028): one Linux server with Docker Compose behind a Cloudflare Tunnel, see `deploy/` and `docs/deploy-cloudflare.md`. The code stays cloud-agnostic. The signing keys are encrypted in the database with a master key file (`EncryptedKeyStore`, D97, DR-029); Key Vault can replace it behind `IKeyMaterialStore`.
 
 ## Roadmap
 **Phase 0, Threat model and design docs (done).**
@@ -78,7 +78,7 @@ Docker Compose for local dev (Postgres done), GitHub Actions CI (build and test 
 ## Spec corrections to the original draft
 - Code reuse must revoke the **token family derived from that code** and raise an alert. The draft's "invalidates active sessions for that user/client pair" was vague and wrong-shaped.
 - Follow RFC 9700 (OAuth Security BCP): no implicit flow, exact-match redirect URIs only (one exception, D78), no wildcards.
-- Prefer Key Vault or KMS for signing keys over home-rolled encryption at rest, when deploying.
+- Prefer Key Vault or KMS for signing keys over home-rolled encryption at rest, when deploying. (Changed by the owner on 2026-12-24 for the own-server deployment, DR-029.)
 
 ## Data model
 The current design is in `docs/schema-design.md` and `docs/domain-model.md`. Changes from the first draft: `SecurityKey` became `SigningKey` (one set for each tenant), `ReplacedByTokenHash` became the foreign key `replaced_by_id`, and the family is its own table (`token_families`). The unique index on the code hash is in the schema (with `tenant_id`).
