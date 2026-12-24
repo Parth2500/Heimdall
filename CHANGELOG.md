@@ -12,6 +12,7 @@ This file lists the changes that matter to a client developer or an operator. Th
 - Security: the settings of an app can no longer replace the token checks of `Heimdall.AspNetCore` (#182). Before, a validator delegate or a signing key on `TokenValidationParameters` replaced a check. An outside caller could not do this.
 - Changed: `Heimdall.AspNetCore` compares the audience exactly. Before, it also accepted the audience with a slash at the end. It accepts only the configured issuer, also when the metadata names another one.
 - Fixed (documents): the ASP.NET Core recipe failed at the PAR endpoint, because it sent the client secret in the form body there.
+- Fixed (browser library): a renewal in progress can no longer bring back a session after `clearSession()` or `logout()`, or replace the user of a new sign-in (#182). `logout()` now drops the tokens in memory before it sends its requests.
 
 #### 2026-12-17
 
