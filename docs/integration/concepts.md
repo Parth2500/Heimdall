@@ -68,7 +68,7 @@ Heimdall signs every JWT with RS256. The `kid` header names the key in the JWKS.
 
 Heimdall does not reduce a scope request. If you ask for a scope that your client does not have, Heimdall refuses the whole request with `invalid_scope`.
 
-`email_verified` is `true` when the user entered a code that Heimdall sent to the address at sign-up. It is `false` for a user that an operator made. Do not use the email address as the user's identifier. Use `sub` with `iss`.
+`email_verified` is `true` when the user entered a code that Heimdall sent to the address, at sign-up or at a change of the address. It is `false` for a user that an operator made. Do not use the email address as the user's identifier. Use `sub` with `iss`.
 
 ## Audiences
 

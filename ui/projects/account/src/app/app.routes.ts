@@ -6,6 +6,7 @@ import { ErrorPage } from './pages/error-page';
 import { LoginPage } from './pages/login-page';
 import { LogoutPage } from './pages/logout-page';
 import { PasskeysPage } from './pages/passkeys-page';
+import { SecurityPage } from './pages/security-page';
 import { SelectAccountPage } from './pages/select-account-page';
 import { SessionsPage } from './pages/sessions-page';
 import { SignedOutPage } from './pages/signed-out-page';
@@ -30,6 +31,7 @@ export const routes: Routes = [
   { path: 'apps', component: AppsPage, title: 'Apps with access · Heimdall' },
   { path: 'passkeys', component: PasskeysPage, title: 'Passkeys · Heimdall' },
   { path: 'sessions', component: SessionsPage, title: 'Devices and sessions · Heimdall' },
+  { path: 'security', component: SecurityPage, title: 'Password and email · Heimdall' },
   { path: 'error', component: ErrorPage, title: 'Sign-in error · Heimdall' },
   { path: 'logout', component: LogoutPage, title: 'Sign out · Heimdall' },
   { path: 'signed-out', component: SignedOutPage, title: 'Heimdall' },

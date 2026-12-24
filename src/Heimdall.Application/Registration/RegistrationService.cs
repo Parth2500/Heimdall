@@ -1,7 +1,5 @@
 using System.Buffers.Text;
-using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using Heimdall.Application.Audit;
 using Heimdall.Application.Authorization;
 using Heimdall.Application.Common;
@@ -76,11 +74,6 @@ public sealed record CompleteResult(RegistrationFailure Failure, SignInResult? S
 /// </remarks>
 public sealed class RegistrationService
 {
-    // D61: at most 1 email each minute, 3 each hour, and 10 each day for one address.
-    private const int PerMinute = 1;
-    private const int PerHour = 3;
-    private const int PerDay = 10;
-
     private readonly IUserStore _users;
     private readonly IEmailChallengeStore _challenges;
     private readonly IPasswordResetStore _resets;
@@ -157,7 +150,7 @@ public sealed class RegistrationService
 
         // D61: over the limit, the answer stays the same and Heimdall sends nothing.
         var counts = await _challenges.CountAsync(tenant.Id, normalized, now, cancellationToken).ConfigureAwait(false);
-        if (counts.LastMinute >= PerMinute || counts.LastHour >= PerHour || counts.LastDay >= PerDay)
+        if (counts.AtLimit)
         {
             return new StartResult(secret, RegistrationFailure.None);
         }
@@ -165,7 +158,7 @@ public sealed class RegistrationService
         // One read for a known and an unknown address, then the same two writes (D59). The code exists in both cases. For a
         // known address nobody sees it, so no one can redeem the challenge.
         var known = await _users.FindByEmailAsync(tenant.Id, normalized, cancellationToken).ConfigureAwait(false) is not null;
-        var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
+        var code = EmailCodes.New();
         var challengeId = Guid.CreateVersion7();
         _challenges.Add(EmailChallenge.Start(
             challengeId,
@@ -223,13 +216,13 @@ public sealed class RegistrationService
         var normalized = User.NormalizeEmail(address);
         var secret = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var counts = await _challenges.CountAsync(tenant.Id, normalized, now, cancellationToken).ConfigureAwait(false);
-        if (counts.LastMinute >= PerMinute || counts.LastHour >= PerHour || counts.LastDay >= PerDay)
+        if (counts.AtLimit)
         {
             return new StartResult(secret, RegistrationFailure.None);
         }
 
         var known = await _users.FindByEmailAsync(tenant.Id, normalized, cancellationToken).ConfigureAwait(false) is { Status: UserStatus.Active };
-        var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
+        var code = EmailCodes.New();
         var challengeId = Guid.CreateVersion7();
         _challenges.Add(EmailChallenge.Start(
             challengeId,
@@ -255,7 +248,7 @@ public sealed class RegistrationService
     public async Task<bool> VerifyCodeAsync(RequestContext context, string? secret, string? code, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (_options.CodeKey is null || string.IsNullOrEmpty(secret) || !IsSixDigits(code))
+        if (_options.CodeKey is null || string.IsNullOrEmpty(secret) || !EmailCodes.IsSixDigits(code))
         {
             return false;
         }
@@ -263,7 +256,7 @@ public sealed class RegistrationService
         // A code of the wrong shape cannot be right, so it takes no attempt: nobody can use up the attempts of a challenge by
         // sending junk. A real guess always takes one.
         var now = _time.GetUtcNow();
-        var challenge = await _challenges.TakeAttemptAsync(context.Tenant.Id, TokenHash.Compute(secret), now, cancellationToken).ConfigureAwait(false);
+        var challenge = await _challenges.TakeAttemptAsync(context.Tenant.Id, TokenHash.Compute(secret), sessionHash: null, now, cancellationToken).ConfigureAwait(false);
         if (challenge is null)
         {
             return false;
@@ -397,11 +390,8 @@ public sealed class RegistrationService
         }
     }
 
-    private static bool IsSixDigits(string? code) => code is { Length: 6 } && code.All(char.IsAsciiDigit);
-
-    /// <summary>D58: an HMAC with a key outside the database, over the tenant, the challenge, and the code.</summary>
     private byte[] CodeHmac(Guid tenantId, Guid challengeId, string code) =>
-        HMACSHA256.HashData(_options.CodeKey!, Encoding.UTF8.GetBytes($"{tenantId:N}:{challengeId:N}:{code}"));
+        EmailCodes.Hmac(_options.CodeKey!, tenantId, challengeId, code);
 
     private Task AuditAsync(RequestContext context, string type, Guid? userId, string? detail, CancellationToken cancellationToken) =>
         _audit.WriteAsync(

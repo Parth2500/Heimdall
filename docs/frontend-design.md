@@ -536,6 +536,19 @@ Each action works at once (D101). Then the page reads the list again and moves t
 | "Connected devices" (device code) | None | Heimdall has no device code grant. |
 | No "Sign out everywhere" | A second button | The issue asks to end all sessions, also this one. |
 
+### U22. Password and email
+
+Status: **Built** on 2026-12-24 (#191, D105 to D108).
+
+| Page | Shown to the user |
+|---|---|
+| `/account/security` | Each signed-in account of the browser, with "Change password" and "Change email address". With no email service, a sentence takes the place of the second button. |
+| `/account/security`, change password | The current password and the new password. A sentence says that every other device is signed out. |
+| `/account/security`, change email address | The new address and the current password. Then the code from the new mailbox. |
+| `/account/select-account`, `/account/apps`, `/account/passkeys`, `/account/sessions` | A link "Password and email". |
+
+After a change, the page reads the accounts again, because a password change gives the browser a new `sid`. The focus moves to the result. The page empties every password field when a form closes. A hidden `username` field tells a password manager which account to update.
+
 ## Passkeys (#31)
 
 | Page | Change |

@@ -126,6 +126,34 @@ public class RegistrationDomainTests
     }
 
     [Fact]
+    public void An_email_change_starts_from_a_session_and_not_from_a_request()
+    {
+        var session = TokenHash.Compute("session");
+        var change = EmailChallenge.StartEmailChange(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), "ada@example.com", new byte[EmailChallenge.CodeHmacLength], TokenHash.Compute("secret"), session, Now);
+
+        Assert.Equal((EmailChallengePurpose.EmailChange, session, null, null), (change.Purpose, change.SessionHash, change.RequestId, change.Name));
+        Assert.Equal(Now + EmailChallenge.Lifetime, change.ExpiresAt);
+        Assert.Null(SignUp().SessionHash);
+        Assert.Throws<DomainException>(() => EmailChallenge.Start(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), EmailChallengePurpose.EmailChange, "ada@example.com", null,
+            new byte[EmailChallenge.CodeHmacLength], TokenHash.Compute("secret"), Guid.CreateVersion7(), Now));
+    }
+
+    [Fact]
+    public void A_new_email_address_is_verified_and_keeps_the_user_and_the_sessions()
+    {
+        var user = User.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "ada@example.com", "hash", Now);
+        var id = user.Id;
+
+        user.ChangeEmail(" Ada@New.example ", Now.AddDays(1));
+
+        Assert.Equal(("Ada@New.example", "ada@new.example", Now.AddDays(1)), (user.Email, user.EmailNormalized, user.EmailVerifiedAt!.Value));
+        Assert.Equal((id, Now), (user.Id, user.PasswordChangedAt));
+        Assert.Throws<DomainException>(() => user.ChangeEmail("not an address", Now));
+    }
+
+    [Fact]
     public void A_tenant_is_open_for_sign_up_until_it_closes_sign_up()
     {
         var tenant = Tenant.Create(Guid.CreateVersion7(), "acme.localhost", "Acme", TenantSettings.Default, Now);

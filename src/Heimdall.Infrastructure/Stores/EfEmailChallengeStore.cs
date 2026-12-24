@@ -51,15 +51,16 @@ internal sealed class EfEmailChallengeStore : IEmailChallengeStore
         return new MailCounts(rows.Count(t => t > minute), rows.Count(t => t > hour), rows.Count);
     }
 
-    public async Task<EmailChallenge?> TakeAttemptAsync(Guid tenantId, TokenHash cookieHash, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<EmailChallenge?> TakeAttemptAsync(Guid tenantId, TokenHash cookieHash, TokenHash? sessionHash, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var hash = cookieHash.ToArray();
+        var session = sessionHash?.ToArray();
         var max = EmailChallenge.MaxAttempts;
         var rows = await _db.EmailChallenges
             .FromSql($"""
                 UPDATE email_challenges
                 SET    attempts = attempts + 1
-                WHERE  tenant_id = {tenantId} AND cookie_hash = {hash}
+                WHERE  tenant_id = {tenantId} AND cookie_hash = {hash} AND session_hash IS NOT DISTINCT FROM {session}::bytea
                   AND  attempts < {max} AND expires_at > {now} AND verified_at IS NULL
                 RETURNING *
                 """)

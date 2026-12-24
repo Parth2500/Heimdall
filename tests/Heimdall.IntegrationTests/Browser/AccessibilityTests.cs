@@ -95,6 +95,17 @@ public sealed class AccessibilityTests(BrowserHost host) : BrowserTest(host)
         // Not the button: an engine without WebAuthn shows a sentence in its place.
         await CheckAsync(page, page.GetByText(Host.Email + " has no passkey."), "passkeys");
 
+        await page.GotoAsync(BrowserHost.Issuer + "/account/security");
+        await CheckAsync(page, Button(page, "Change email address"), "password and email");
+        await Button(page, "Change password").ClickAsync();
+        await CheckAsync(page, Heading(page, "Change your password"), "change password");
+        await page.GetByLabel("Current password").FillAsync("x");
+        await Button(page, "Save password").ClickAsync();
+        await CheckAsync(page, page.GetByRole(AriaRole.Alert), "change password, a problem");
+        await Button(page, "Cancel").ClickAsync();
+        await Button(page, "Change email address").ClickAsync();
+        await CheckAsync(page, Heading(page, "Change your email address"), "change email address");
+
         await page.GotoAsync(BrowserHost.Issuer + "/account/apps");
         await CheckAsync(page, Button(page, "Remove access for Heimdall demo SPA"), "apps with access");
         await Button(page, "Remove access for Heimdall demo SPA").ClickAsync();

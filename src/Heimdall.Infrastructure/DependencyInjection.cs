@@ -78,6 +78,7 @@ public static class DependencyInjection
         services.AddScoped<IAuthorizationStore, EfAuthorizationStore>();
         services.AddScoped<ITokenStore, EfTokenStore>();
         services.AddScoped<IEmailChallengeStore, EfEmailChallengeStore>();
+        services.AddScoped<Application.Credentials.IEmailChangeStore, EfEmailChangeStore>();
         services.AddScoped<IPasswordResetStore, EfPasswordResetStore>();
         services.AddScoped<IConsentStore, EfConsentStore>();
         services.AddScoped<IPasskeyStore, EfPasskeyStore>();

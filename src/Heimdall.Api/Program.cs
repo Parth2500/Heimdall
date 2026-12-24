@@ -207,6 +207,7 @@ builder.Services.AddOptions<EmailOptions>()
 builder.Services.AddSingleton<IEmailProtector, DataProtectionEmailProtector>();
 builder.Services.AddScoped<IEmailOutbox, EfEmailOutbox>();
 builder.Services.AddScoped<RegistrationService>();
+builder.Services.AddScoped<Heimdall.Application.Credentials.CredentialManagement>();
 builder.Services.AddScoped<Heimdall.Application.Passkeys.PasskeyRegistration>();
 builder.Services.AddScoped<Heimdall.Application.Passkeys.PasskeySignIn>();
 builder.Services.AddScoped<Heimdall.Application.Passkeys.PasskeyManagement>();
@@ -224,7 +225,11 @@ else
 {
     builder.Services.AddSingleton<IBreachedPasswordCheck, NoBreachedPasswordCheck>();
 }
-if (builder.Environment.IsDevelopment() && string.IsNullOrEmpty(builder.Configuration[EmailOptions.SectionName + ":Smtp:Host"]))
+
+// D108: with no SMTP server outside Development, no email can arrive, so the flows that need one are not offered.
+var smtpHostSet = !string.IsNullOrEmpty(builder.Configuration[EmailOptions.SectionName + ":Smtp:Host"]);
+builder.Services.AddSingleton(new EmailAvailability(smtpHostSet || builder.Environment.IsDevelopment()));
+if (builder.Environment.IsDevelopment() && !smtpHostSet)
 {
     builder.Services.AddSingleton<IEmailSender, FileEmailSink>();
 }

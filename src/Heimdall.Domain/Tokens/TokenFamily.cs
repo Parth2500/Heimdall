@@ -12,6 +12,7 @@ public enum FamilyRevocationReason
     UserDisabled,
     ConsentRemoved,
     PasswordReset,
+    PasswordChange,
 }
 
 /// <summary>

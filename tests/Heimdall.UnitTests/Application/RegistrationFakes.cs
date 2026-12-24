@@ -1,3 +1,4 @@
+using Heimdall.Application.Credentials;
 using Heimdall.Application.Email;
 using Heimdall.Application.Registration;
 using Heimdall.Application.Users;
@@ -47,10 +48,10 @@ internal sealed class InMemoryEmailChallengeStore : IEmailChallengeStore, IEmail
         return Task.FromResult(Counts ?? new MailCounts(Since(TimeSpan.FromMinutes(1)), Since(TimeSpan.FromHours(1)), Since(TimeSpan.FromDays(1))));
     }
 
-    public Task<EmailChallenge?> TakeAttemptAsync(Guid tenantId, TokenHash cookieHash, DateTimeOffset now, CancellationToken cancellationToken)
+    public Task<EmailChallenge?> TakeAttemptAsync(Guid tenantId, TokenHash cookieHash, TokenHash? sessionHash, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var challenge = Challenges.SingleOrDefault(c =>
-            c.TenantId == tenantId && c.CookieHash == cookieHash && c.Attempts < EmailChallenge.MaxAttempts && c.ExpiresAt > now && c.VerifiedAt is null);
+            c.TenantId == tenantId && c.CookieHash == cookieHash && c.SessionHash == sessionHash && c.Attempts < EmailChallenge.MaxAttempts && c.ExpiresAt > now && c.VerifiedAt is null);
         if (challenge is not null)
         {
             InMemoryTokenStore.Set(challenge, nameof(EmailChallenge.Attempts), challenge.Attempts + 1);
@@ -93,6 +94,46 @@ internal sealed class FakePasswordResetStore(InMemoryUserStore users) : IPasswor
         }
 
         return Task.FromResult(Result);
+    }
+
+    /// <summary>When true, a reset sets another hash just before this change.</summary>
+    public bool LoseChange { get; set; }
+
+    /// <summary>The outbox that a change saves with itself.</summary>
+    public InMemoryEmailChallengeStore? Outbox { get; init; }
+
+    public async Task<PasswordReset> ChangeAsync(
+        Guid tenantId, Guid userId, string verifiedHash, string newPasswordHash, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var user = users.Users.Single(u => u.TenantId == tenantId && u.Id == userId);
+        if (LoseChange || user.PasswordHash != verifiedHash)
+        {
+            return PasswordReset.None;
+        }
+
+        user.ChangePassword(newPasswordHash, now);
+        await (Outbox?.SaveChangesAsync(cancellationToken) ?? Task.CompletedTask);
+        return Result;
+    }
+}
+
+/// <summary>A test fake of the email change transaction, with the conditions of <c>EfEmailChangeStore</c>.</summary>
+internal sealed class InMemoryEmailChangeStore(InMemoryUserStore users, InMemoryEmailChallengeStore challenges) : IEmailChangeStore
+{
+    public async Task<bool> ApplyAsync(
+        Guid tenantId, Guid userId, Guid challengeId, string oldEmailNormalized, string newEmailNormalized, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var user = users.Users.Single(u => u.TenantId == tenantId && u.Id == userId);
+        if (user.EmailNormalized != oldEmailNormalized
+            || users.Users.Any(u => u.TenantId == tenantId && u.EmailNormalized == newEmailNormalized)
+            || !await challenges.DeleteAsync(tenantId, challengeId, cancellationToken))
+        {
+            return false;
+        }
+
+        user.ChangeEmail(newEmailNormalized, now);
+        await challenges.SaveChangesAsync(cancellationToken);
+        return true;
     }
 }
 

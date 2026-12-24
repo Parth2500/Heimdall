@@ -127,7 +127,40 @@ sequenceDiagram
     H-->>B: 204 and challenge cookie (same for every address)
     Note over H: A known active account gets a code. Any other address gets an email with no code.
     B->>H: POST /challenge/code, then POST /challenge/password
-    H->>DB: One transaction: new hash, end all sessions, revoke all families, queue back-channel logouts
+    H->>DB: One transaction: new hash, end all sessions, delete unredeemed codes, revoke all families, queue back-channel logouts
     H->>H: Queue the security email, start a new session
     H-->>B: 204 and session cookie
+```
+
+## Password change (D105, D106)
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant H as Heimdall
+    participant DB as PostgreSQL
+    B->>H: POST /password (sid, current password, new password)
+    H->>H: Sign-in check of the current password, then the breach check of the new one
+    H->>DB: One transaction: new hash if the old hash is still current, end all sessions, delete unredeemed codes, revoke all families, queue back-channel logouts and the notice
+    H->>DB: Start a new session with a new sid
+    H-->>B: 204 and session cookie
+    Note over B,H: The passkeys stay.
+```
+
+## Email change (D107)
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant H as Heimdall
+    participant M as Email outbox and job
+    B->>H: POST /email (sid, current password, new address)
+    H->>H: Sign-in check of the current password, mail limits
+    H->>M: Queue code email to the new address (or "address in use" email, no code)
+    H-->>B: 204 and challenge cookie (same for every address)
+    B->>H: POST /email/confirm (sid, code)
+    H->>H: Count the attempt for this cookie and this session, compare HMAC
+    H->>H: One transaction: delete challenge, set address and email_verified_at
+    H->>M: In the same transaction: notice to the old address
+    H-->>B: 204 (sessions and tokens stay)
 ```

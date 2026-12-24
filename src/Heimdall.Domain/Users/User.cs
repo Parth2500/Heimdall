@@ -35,10 +35,10 @@ public sealed partial class User
 
     public Guid TenantId { get; }
 
-    public string Email { get; }
+    public string Email { get; private set; }
 
     /// <summary>Lowercase form of the email. It is unique within a tenant.</summary>
-    public string EmailNormalized { get; }
+    public string EmailNormalized { get; private set; }
 
     /// <summary>An Argon2id hash. The domain never sees the plain password (D3).</summary>
     public string PasswordHash { get; private set; }
@@ -123,6 +123,23 @@ public sealed partial class User
     {
         PasswordHash = Guard.NotBlank(newPasswordHash, nameof(newPasswordHash));
         PasswordChangedAt = now;
+    }
+
+    /// <summary>
+    /// Sets an address that the user proved with a code (D107). The <see cref="Id"/> stays, so the <c>sub</c> claim, the
+    /// sessions, and the token families stay too.
+    /// </summary>
+    public void ChangeEmail(string newEmail, DateTimeOffset now)
+    {
+        var trimmed = newEmail?.Trim();
+        if (!IsValidEmail(trimmed))
+        {
+            throw new DomainException("The email address is not valid.");
+        }
+
+        Email = trimmed!;
+        EmailNormalized = NormalizeEmail(trimmed!);
+        EmailVerifiedAt = now;
     }
 
     /// <summary>

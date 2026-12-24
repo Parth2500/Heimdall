@@ -23,7 +23,7 @@
 | Area | What you get |
 |---|---|
 | **Protocols** | Authorization code with PKCE, client credentials, refresh tokens, discovery, JWKS, `/userinfo`, revocation, introspection, pushed authorization requests (PAR), RP-initiated and back-channel logout |
-| **Accounts** | Sign-up with email verification, password reset, passkeys, several accounts in one browser, consent that the user can remove |
+| **Accounts** | Sign-up with email verification, password reset, change of password and email address, passkeys, several accounts in one browser, consent that the user can remove |
 | **Token security** | DPoP sender-constrained tokens, refresh token rotation with reuse detection, `private_key_jwt`, signing key rotation |
 | **Platform** | A separate issuer, users, clients, and keys for each tenant, PostgreSQL row-level security, rate limits, audit events, OpenTelemetry |
 | **For developers** | A browser client library with an Angular adapter, an ASP.NET Core package, a demo app, and a sample API |

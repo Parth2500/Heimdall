@@ -910,7 +910,7 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_token_families_idle", "idle_expires_at <= absolute_expires_at");
 
-                            t.HasCheckConstraint("ck_token_families_revoked_reason", "revoked_reason IS NULL OR revoked_reason IN ('reuse_detected', 'user_logout', 'admin', 'user_disabled', 'consent_removed', 'password_reset')");
+                            t.HasCheckConstraint("ck_token_families_revoked_reason", "revoked_reason IS NULL OR revoked_reason IN ('reuse_detected', 'user_logout', 'admin', 'user_disabled', 'consent_removed', 'password_reset', 'password_change')");
 
                             t.HasCheckConstraint("ck_token_families_sid", "sid IS NULL OR length(sid) = 22");
                         });
@@ -961,9 +961,14 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("purpose");
 
-                    b.Property<Guid>("RequestId")
+                    b.Property<Guid?>("RequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("request_id");
+
+                    b.Property<byte[]>("SessionHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("bytea")
+                        .HasColumnName("session_hash");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -994,7 +999,11 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_email_challenges_name", "(purpose = 'sign_up') = (name IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_email_challenges_purpose", "purpose IN ('sign_up', 'reset')");
+                            t.HasCheckConstraint("ck_email_challenges_purpose", "purpose IN ('sign_up', 'reset', 'email_change')");
+
+                            t.HasCheckConstraint("ck_email_challenges_request", "(purpose = 'email_change') = (request_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_email_challenges_session", "(purpose = 'email_change') = (session_hash IS NOT NULL)");
                         });
                 });
 
@@ -1409,7 +1418,7 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_email_outbox_attempts", "attempts >= 0");
 
-                            t.HasCheckConstraint("ck_email_outbox_template", "template BETWEEN 1 AND 7");
+                            t.HasCheckConstraint("ck_email_outbox_template", "template BETWEEN 1 AND 11");
                         });
                 });
 

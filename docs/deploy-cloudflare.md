@@ -106,6 +106,8 @@ docker compose run --rm heimdall create-user login.example.com you@example.com
 docker compose run --rm -T heimdall set-registration login.example.com closed
 ```
 
+A user can change their password at `https://login.example.com/account/security`. A change of the email address needs an email service.
+
 The first command asks for the password.
 
 ### 6. Check

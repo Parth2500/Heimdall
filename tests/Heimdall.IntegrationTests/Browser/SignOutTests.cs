@@ -107,6 +107,48 @@ public sealed class SignOutTests(BrowserHost host) : BrowserTest(host)
         await page.WaitForURLAsync(new Regex("error=login_required"));
     }
 
+    /// <summary>The second user, because the other tests sign in as the first. The test sets the seeded password again.</summary>
+    [BrowserFact]
+    public async Task A_password_change_signs_out_the_other_device_and_keeps_this_one()
+    {
+        const string newPassword = "a brand new staple of horses";
+        await using var laptop = await NewContextAsync();
+        await using var phone = await NewContextAsync();
+        var page = await laptop.NewPageAsync();
+        var other = await phone.NewPageAsync();
+        foreach (var device in new[] { page, other })
+        {
+            await device.GotoAsync(BrowserHost.Demo);
+            await Button(device, "Sign in with Heimdall").ClickAsync();
+            await EnterAccountAsync(device, Host.SecondEmail, Host.SecondPassword);
+            await Expect(Heading(device, "Signed in")).ToBeVisibleAsync();
+        }
+
+        await page.GotoAsync(BrowserHost.Issuer + "/account/security");
+        await ChangeAsync("not the password", newPassword);
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The current password is not correct.");
+        await page.GetByLabel("Current password").FillAsync(Host.SecondPassword);
+        await Button(page, "Save password").ClickAsync();
+        await Expect(page.GetByText("Your password is changed.")).ToBeFocusedAsync();
+
+        await other.GotoAsync(Authorize("&prompt=none"));
+        await other.WaitForURLAsync(new Regex("error=login_required"));
+
+        // The page has the new session of this browser, so a second change works at once.
+        await ChangeAsync(newPassword, Host.SecondPassword);
+        await Expect(page.GetByText("Your password is changed.")).ToBeFocusedAsync();
+        await page.GotoAsync(Authorize("&prompt=none"));
+        await page.WaitForURLAsync(new Regex("[?&]code="));
+
+        async Task ChangeAsync(string current, string next)
+        {
+            await Button(page, "Change password").ClickAsync();
+            await page.GetByLabel("Current password").FillAsync(current);
+            await page.GetByLabel("New password", new() { Exact = true }).FillAsync(next);
+            await Button(page, "Save password").ClickAsync();
+        }
+    }
+
     [BrowserTheory]
     [InlineData("&prompt=login")]
     [InlineData("&max_age=0")]
