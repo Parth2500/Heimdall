@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.DataProtection;
 namespace Heimdall.Api.Hosting;
 
 /// <summary>
-/// Encrypts the values of an outbox row with Data Protection (D60). Each server has its own key ring today, so a server
-/// cannot open a row of another server. #68 must be done before Heimdall runs on two servers.
+/// Encrypts the values of an outbox row with Data Protection (D60). The servers share one key ring (D91), so any server can
+/// send a row that another server wrote.
 /// </summary>
 internal sealed class DataProtectionEmailProtector : IEmailProtector
 {

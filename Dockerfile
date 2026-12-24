@@ -6,10 +6,10 @@
 #   docker build -t heimdall-migrate --target migrate .   the migration bundle, run once for each release
 #
 # The server listens on port 8080 over plain HTTP. TLS ends at the proxy in front (Cloudflare, an ingress).
-# Outside Development the server refuses to start until a production key store exists (#34).
+# Outside Development the server refuses to start without a master key (Heimdall:KeyStore:MasterKeyPath, D97).
 
 # ---- Account pages (Angular) ----
-FROM docker.io/library/node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS ui
+FROM docker.io/library/node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS ui
 WORKDIR /repo/ui
 COPY ui/package.json ui/pnpm-lock.yaml ui/pnpm-workspace.yaml ./
 # pnpm at the version that the packageManager field in package.json names.
@@ -21,7 +21,7 @@ COPY ui/ ./
 RUN pnpm exec ng build account
 
 # ---- Server build ----
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 WORKDIR /repo
 # Restore first, from the project files only, so a code change does not repeat it.
 COPY global.json Directory.Build.props Heimdall.slnx dotnet-tools.json ./
@@ -43,14 +43,14 @@ RUN dotnet tool restore \
       --project src/Heimdall.Infrastructure --startup-project src/Heimdall.Api \
       --configuration Release --self-contained --target-runtime linux-x64 --output /bundle/efbundle
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dace63e AS migrate
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:d423e62cc92855b5bfcd0ddde7d03d11731d5e689ec82f7e93a1756302a400a8 AS migrate
 COPY --from=migrate-build /bundle/efbundle /efbundle
 ENTRYPOINT ["/efbundle"]
 
 # ---- Server (default target) ----
 # Chiseled: no shell and no package manager, and the app runs as a non-root user. "extra" adds ICU, which password
 # normalization (NFKC) needs, and time zone data.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dace63e AS server
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:d423e62cc92855b5bfcd0ddde7d03d11731d5e689ec82f7e93a1756302a400a8 AS server
 WORKDIR /app
 COPY --from=build /app ./
 ENV ASPNETCORE_HTTP_PORTS=8080

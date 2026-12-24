@@ -77,6 +77,8 @@ flowchart LR
 
 The app server never reads the database for each JWKS request. The response has `Cache-Control: public, max-age=...` and an `ETag`. A request with a matching `If-None-Match` gets `304 Not Modified`.
 
+When the entry expires and the database does not answer, the JWKS keeps the last good keys for at most 1 hour (D96). The signer never uses them, so token issuance fails.
+
 A new key waits the JWKS cache lifetime plus the server key cache lifetime before it signs. A lagging server can serve the old JWKS for one server cache lifetime, and a resource server can then cache that JWKS for one JWKS cache lifetime.
 
 ## Activation job
@@ -103,9 +105,9 @@ flowchart LR
     GRANT["Grant use case"] --> SIGNER["JWT signer"]
     SIGNER -->|"tenant ID"| CACHE["In-memory active key<br/>(one entry for each tenant)"]
     CACHE -.load on miss or after 1 minute.-> DB[("signing_keys")]
-    SIGNER -->|"private_key_ref, header.payload"| STORE["Key store<br/>(Key Vault, KMS, or dev file)"]
+    SIGNER -->|"private_key_ref, header.payload"| STORE["Key store<br/>(encrypted key, or dev file)"]
     STORE -->|"RS256 signature"| SIGNER
 ```
 
-The signer builds a fixed header (`alg` = RS256, `kid`, `typ` = `at+jwt`). It sends only the bytes to sign to the key store. The private key never reaches the app server, except from the development key file.
+The signer builds a fixed header (`alg` = RS256, `kid`, `typ` = `at+jwt`). It sends only the bytes to sign to the key store. The key store runs in the server process. It decrypts the private key with the master key for each signature, and then clears it (D97).
 A key change on this server clears the cache entry at once. A key change on another server reaches this server when the entry expires.

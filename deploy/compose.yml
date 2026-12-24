@@ -1,0 +1,100 @@
+# Heimdall on one Linux server, behind a Cloudflare Tunnel. The guide is docs/deploy-cloudflare.md.
+#
+#   Internet -> Cloudflare (TLS) -> cloudflared -> heimdall:8080 -> postgres
+#
+# No container publishes a port. The tunnel is the only way in.
+# The z option of a mount lets the container read the file when SELinux is on (Fedora, RHEL). It does nothing elsewhere.
+name: heimdall
+
+services:
+  postgres:
+    image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: heimdall
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./init.sh first}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?run ./init.sh first}
+      APP_PASSWORD: ${APP_PASSWORD:?run ./init.sh first}
+      PLATFORM_PASSWORD: ${PLATFORM_PASSWORD:?run ./init.sh first}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs once, when the volume is empty.
+      - ./postgres/roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro,z
+    networks: [database]
+    healthcheck:
+      # Over TCP: the first start runs a temporary server that listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "heimdall"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Applies the migrations and stops. The server starts only after it succeeds.
+  migrate:
+    build:
+      context: ..
+      target: migrate
+    image: heimdall-migrate
+    restart: "no"
+    command: ["--connection", "Host=postgres;Database=heimdall;Username=heimdall_owner;Password=${OWNER_PASSWORD:?run ./init.sh first}"]
+    # The single-file bundle unpacks itself here.
+    environment:
+      DOTNET_BUNDLE_EXTRACT_BASE_DIR: /tmp/bundle
+    networks: [database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  heimdall:
+    build:
+      context: ..
+    image: heimdall
+    restart: unless-stopped
+    # Secrets and settings of the server only. It never gets the owner password or the tunnel token.
+    env_file: heimdall.env
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # 8081 is the management port for the health endpoints. The tunnel does not route to it.
+      ASPNETCORE_HTTP_PORTS: "8080;8081"
+      Heimdall__Health__Port: "8081"
+      # Trust forwarded headers from cloudflared only. This is its fixed address below.
+      Heimdall__ForwardedHeaders__KnownProxies__0: 172.30.57.10
+      Heimdall__DataProtection__CertificatePath: /run/heimdall/key-ring.pfx
+      Heimdall__KeyStore__MasterKeyPath: /run/heimdall/master.key
+      DOTNET_EnableDiagnostics: "0"
+    volumes:
+      - ./secrets/key-ring.pfx:/run/heimdall/key-ring.pfx:ro,z
+      - ./secrets/master.key:/run/heimdall/master.key:ro,z
+    networks: [database, edge]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    networks:
+      edge:
+        ipv4_address: 172.30.57.10
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [heimdall]
+
+networks:
+  # No route to the internet.
+  database:
+    internal: true
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.57.0/24
+
+volumes:
+  pgdata:

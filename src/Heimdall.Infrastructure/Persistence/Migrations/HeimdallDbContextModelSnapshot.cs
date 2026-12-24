@@ -19,7 +19,7 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -304,8 +304,8 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("PrivateKeyRef")
                         .IsRequired()
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)")
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)")
                         .HasColumnName("private_key_ref");
 
                     b.Property<string>("PublicJwk")
@@ -1308,6 +1308,24 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_client_secrets_hash_length", "octet_length(secret_hash) = 32");
                         });
+                });
+
+            modelBuilder.Entity("Heimdall.Infrastructure.Persistence.DataProtectionKeyRecord", b =>
+                {
+                    b.Property<string>("FriendlyName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("friendly_name");
+
+                    b.Property<string>("Xml")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("xml");
+
+                    b.HasKey("FriendlyName")
+                        .HasName("pk_data_protection_keys");
+
+                    b.ToTable("data_protection_keys", (string)null);
                 });
 
             modelBuilder.Entity("Heimdall.Infrastructure.Persistence.DpopProofRecord", b =>

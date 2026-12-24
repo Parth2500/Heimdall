@@ -77,6 +77,9 @@ internal sealed class RecordingSigningKeyCache : ISigningKeyCache
     public ValueTask<IReadOnlyList<RsaPublicJwk>> GetPublishedKeysAsync(Guid tenantId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public ValueTask<IReadOnlyList<RsaPublicJwk>> GetPublishedKeysOrLastGoodAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public void Invalidate(Guid tenantId) => Invalidated.Add(tenantId);
 }
 
