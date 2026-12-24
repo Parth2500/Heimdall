@@ -6,6 +6,11 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-24
+
+- Added: admin commands for operators (#186, D92 to D95): `create-tenant`, `register-client`, `rotate-secret`, `disable-user`, and `enable-user`. Each one writes an audit event in the same transaction. See the [operations runbook](docs/operations.md#admin-commands).
+- Changed: an unknown command name stops the program with exit code 2. Before, it started a server.
+
 #### 2026-12-17
 
 - Fixed (documents): `email_verified` is `true` for a user who entered the sign-up code. Two client pages said that it is always `false`.

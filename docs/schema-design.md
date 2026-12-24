@@ -1,6 +1,6 @@
 # Heimdall Schema Design (Phase 0)
 
-This document defines the PostgreSQL schema. It uses the terms in the glossary of `docs/threat-model.md`. Decision IDs (D1 to D56) refer to that document.
+This document defines the PostgreSQL schema. It uses the terms in the glossary of `docs/threat-model.md`. Decision IDs (D1 to D95) refer to that document.
 
 The document has no C# code. The entities and the migrations are written by hand, from this design.
 
@@ -430,6 +430,27 @@ INSERT INTO backchannel_logouts (...)  -- as in "End a session", for every sid o
 ```
 The service starts the new session after the commit. The new session is newer than `password_changed_at`, so it stays valid.
 
+**Rotate a client secret** (`EfAdministrationStore.RotateSecretAsync`, D94). One transaction locks the client row with `FOR UPDATE`, reads the valid secrets, sets `expires_at` of the old one (or `revoked_at` with a zero overlap), and inserts the new secret and the audit event. A second rotation waits on the lock, then counts the new secret. So a client never has three valid secrets.
+
+**Disable a user** (`EfAdministrationStore.DisableUserAsync`, D95). One transaction:
+```sql
+UPDATE users SET status = 'disabled' WHERE tenant_id = @tenant AND id = @user;
+
+DELETE FROM authorization_codes
+WHERE  tenant_id = @tenant AND user_id = @user AND family_id IS NULL;
+
+UPDATE sessions SET revoked_at = @now
+WHERE  tenant_id = @tenant AND user_id = @user AND revoked_at IS NULL;
+
+INSERT INTO backchannel_logouts (...)  -- as in "End a session", for every sid of the user
+
+UPDATE token_families SET revoked_at = @now, revoked_reason = 'user_disabled'
+WHERE  tenant_id = @tenant AND user_id = @user AND revoked_at IS NULL;
+
+INSERT INTO audit_events (...);
+```
+The first statement has no status condition, so an operator can run the command again. The codes go before the families, for the reason in "Remove a consent".
+
 **Add a passkey** (`EfPasskeyStore.TrySaveAsync`, D88). One transaction locks the live session row with `FOR SHARE`, then inserts the passkey and the email. A password reset updates that row first. So the reset waits and then removes the passkey, or the insert finds no live session.
 
 **Check a sign-up code** (`EfEmailChallengeStore.TakeAttemptAsync`, D57). One statement adds an attempt, only when the challenge has fewer than 5 attempts, has not expired, and is not verified. It returns the row. Parallel guesses cannot pass the limit. The service then compares the HMAC in constant time. `MarkVerifiedAsync` sets `verified_at` once. `DeleteAsync` ends the challenge before the user row is made, so one challenge creates one account.
@@ -463,7 +484,7 @@ The first statement of "End a session" is the lock. When two sign-outs of one se
 | A secret belongs to a client of the same tenant | Composite foreign key `(tenant_id, client_pk)` | |
 | A private key reference holds no key material | `CHECK` | Domain rule in `SigningKey.Create` |
 | Setting values inside the hard bounds | `CHECK` | Platform limits from configuration (D16) |
-| At most two valid secrets for a client | | Admin use case |
+| At most two valid secrets for a client | | `EfAdministrationStore.RotateSecretAsync`, under a row lock (D94) |
 | One `active` signing key for each tenant | Partial unique index on `(tenant_id) WHERE status = 'active'` | Key rotation use case |
 | One `pending` signing key for each tenant | Partial unique index `ux_signing_keys_one_pending` on `(tenant_id) WHERE status = 'pending'` | Two servers cannot both create the next key |
 | Audit events cannot change | Role rights: the application role can only insert and select | No update or delete code path |

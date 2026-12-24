@@ -564,6 +564,26 @@ Decisions for this area:
 | Elevation of privilege | An admin disables a client or revokes a secret, but other servers still accept it. | Each server keeps a tenant's clients in memory for the server cache lifetime (1 minute). The server that makes the change drops its entry at once. This delay is accepted. Secret expiry has no delay: Heimdall checks it at each request. |
 | Elevation of privilege | A client loosens a rule that has no setting (D17) by a hidden field. | Heimdall binds only known fields. The code has no setting for D17 rules. |
 
+## Admin command line (issue #186)
+
+Boundary: the operator and the database (B3). The commands are in the [operations runbook](operations.md#admin-commands). The admin portal (#32) comes later.
+
+| ID | Decision | Reason |
+|---|---|---|
+| D92 | The admin commands run in the server image with the application login. Database access is the authorization: there is no other sign-in. Each change and its audit event commit in one transaction. | A person with that login can already change every tenant row. A second check in the program would protect nothing. One transaction means that no change exists without a record. |
+| D93 | `register-client` creates an active client. The operator who runs it is the admin who approves it. A client requires consent unless the operator turns it off. | One person would run both steps, so a second command adds no check. The safe value is the default. |
+| D94 | A rotation keeps the old secret for an overlap: 1 day by default, 30 days at most. A client never has three valid secrets, so Heimdall refuses a second rotation in the overlap. An overlap of zero ends every older secret at once. | The client can change its secret without downtime. A leaked secret can end now. Heimdall does not guess which of two secrets is in use. |
+| D95 | A disabled user loses every session, token family, and unredeemed code in one transaction, and Heimdall queues the back-channel logouts. The user keeps the password, the passkeys, and the consents. After `enable-user`, the user signs in again. | `/token` does not read the user when it redeems a code. So the code must go too, or it could give an access token after the disable. A disable is not a deletion, so an operator can undo it. |
+
+| STRIDE | Threat | Mitigation |
+|---|---|---|
+| Tampering | An operator mistypes an option, so a security setting is missing. | An unknown option stops the command. An unknown command name stops the program and does not start a server. |
+| Repudiation | An operator denies a change. | Each change writes an audit event in its transaction (D92). The event has the command in its correlation ID. It does not name the person, because every operator uses one database login. The platform that starts the container must record the person. |
+| Information disclosure | A client secret leaks through logs or the shell history. | No command takes a secret as an argument. Heimdall prints a new secret once, to standard output, and logs go to standard error. The audit event never has the secret. The runbook turns off the container log for these commands. |
+| Elevation of privilege | A command for one tenant changes another tenant. | The command sets the tenant scope from the host. The query filter and row-level security then apply, as in a request (D20). |
+| Elevation of privilege | A disabled user keeps an access token that a resource server checks offline. | Accepted: the token works there until it expires, 5 minutes by default. `/userinfo`, `/introspect`, and a refresh refuse the user at once. |
+| Elevation of privilege | An `/authorize` request that read the user before the disable inserts its code after it (milliseconds). | The code can give one access token, and its family can never refresh, because a refresh checks the user. The operator can run `disable-user` again to end it. |
+
 ## Health endpoints
 
 Boundary: the orchestrator inside the deployment. `/health/live` and `/health/ready` run before tenant resolution and before the HTTPS check, because a probe calls the container IP over plain HTTP.
