@@ -21,7 +21,7 @@ COPY ui/ ./
 RUN pnpm exec ng build account
 
 # ---- Server build ----
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 WORKDIR /repo
 # Restore first, from the project files only, so a code change does not repeat it.
 COPY global.json Directory.Build.props Heimdall.slnx dotnet-tools.json ./
