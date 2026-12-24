@@ -50,13 +50,40 @@ The script writes one encrypted file to `deploy/backups/` and prints its name. T
 
 **Copy each file to another machine or an external disk.** A backup on the same disk does not help when the disk fails.
 
-Run it each night with `crontab -e`, as a user that may use Docker. This example also deletes files after 30 days:
+Run it each day with a systemd timer. After a computer was off or suspended, the timer runs the missed backup. As a user that may use Docker, create two files in `~/.config/systemd/user/`. Change the path to your folder.
+
+`heimdall-backup.service` also deletes files after 30 days:
 
 ```
-15 3 * * * cd /home/me/Heimdall/deploy && ./backup.sh >/dev/null && find backups -name 'heimdall-*.dump.age' -mtime +30 -delete
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Heimdall/deploy
+ExecStart=%h/Heimdall/deploy/backup.sh
+ExecStart=find backups -name heimdall-*.dump.age -mtime +30 -delete
 ```
 
-- You lose every change after the last backup. With a nightly backup, that is up to one day.
+`heimdall-backup.timer`:
+
+```
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Then start the timer, and run one backup now to check it:
+
+```
+systemctl --user daemon-reload
+systemctl --user enable --now heimdall-backup.timer
+systemctl --user start heimdall-backup.service && ls backups
+```
+
+The timer runs only while you are signed in. For a server where nobody signs in, run `loginctl enable-linger` once.
+
+- You lose every change after the last backup. With a daily backup, that is up to one day.
 - A backup keeps the data of a person after you delete it from the database. Do not keep backups longer than you need them.
 - Test a restore after you set this up, and then a few times each year.
 
