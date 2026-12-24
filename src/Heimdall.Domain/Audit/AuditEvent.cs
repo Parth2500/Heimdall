@@ -47,6 +47,9 @@ public static class AuditEventTypes
     public const string KeyRemoved = "key.removed";
     public const string PasskeyRegistered = "passkey.registered";
     public const string PasskeyRemoved = "passkey.removed";
+
+    /// <summary>A platform event. <c>deploy/postgres/after-restore.sql</c> writes it (D102).</summary>
+    public const string DatabaseRestored = "database.restored";
 }
 
 /// <summary>
