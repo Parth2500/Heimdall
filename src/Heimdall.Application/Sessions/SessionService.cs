@@ -161,7 +161,7 @@ public sealed class SessionService
 
         // D29: the public sid is separate random bits. It must not be derived from the cookie secret.
         var sid = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
-        var session = Session.Start(TokenHash.Compute(sessionId), sid, context.Tenant.Id, user.Id, context.Tenant.Settings.SessionAbsolute, now, method);
+        var session = Session.Start(TokenHash.Compute(sessionId), sid, context.Tenant.Id, user.Id, context.Tenant.Settings.SessionAbsolute, now, method, DeviceName.From(context.UserAgent));
         _sessions.Add(session);
         await _sessions.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 

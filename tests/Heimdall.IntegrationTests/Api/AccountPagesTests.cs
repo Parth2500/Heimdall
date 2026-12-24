@@ -21,6 +21,7 @@ public sealed partial class AccountPagesTests
     [InlineData("signed-out")]
     [InlineData("select-account")]
     [InlineData("apps")]
+    [InlineData("sessions")]
     [InlineData("signup")]
     [InlineData("reset")]
     public async Task Page_gets_a_strict_policy_with_the_nonce_of_its_body(string page)

@@ -30,6 +30,8 @@ internal sealed class BrowserSession : IDisposable
 
     public string Origin { get; set; }
 
+    public string? UserAgent { get; set; }
+
     public string? SessionId => Cookies.GetValueOrDefault(SessionEndpoints.SessionCookie);
 
     public void Dispose() => _http.Dispose();
@@ -40,6 +42,11 @@ internal sealed class BrowserSession : IDisposable
         if (Cookies.Count > 0)
         {
             request.Headers.Add("Cookie", string.Join("; ", Cookies.Select(c => $"{c.Key}={c.Value}")));
+        }
+
+        if (UserAgent is not null)
+        {
+            request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
         }
 
         if (method != HttpMethod.Get)

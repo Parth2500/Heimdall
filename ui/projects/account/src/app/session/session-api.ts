@@ -47,6 +47,29 @@ export interface AccountPasskeys {
   readonly passkeys: readonly Passkey[];
 }
 
+/** One live session of an account, on any device (D98). */
+export interface UserSession {
+  readonly sid: string;
+  /** True for this browser. */
+  readonly current: boolean;
+  /** Such as "Firefox on Windows". Null when Heimdall does not know the browser. */
+  readonly device: string | null;
+  readonly method: 'password' | 'passkey';
+  /** Unix seconds. */
+  readonly auth_time: number;
+  /** Unix seconds. */
+  readonly last_seen_at: number;
+}
+
+/** The sessions of one signed-in account of this browser. */
+export interface AccountSessions {
+  readonly sid: string;
+  readonly email: string;
+  readonly sessions: readonly UserSession[];
+  /** The sign-ins that are over here while an app still holds a refresh token from them (D99). */
+  readonly apps_from_earlier_sign_ins: number;
+}
+
 /** The options for the browser, and the ID of the challenge that they hold. */
 export interface PasskeyChallenge {
   readonly challenge_id: string;
@@ -166,6 +189,25 @@ export class SessionApi {
   removeApp(sid: string, clientId: string): Promise<void> {
     return this.call(
       this.http.post<void>(`${SESSION_API}/consents/revoke`, { sid, client_id: clientId }),
+    );
+  }
+
+  /** The sessions of each signed-in account of this browser, on every device (D98). */
+  sessions(): Promise<{ readonly accounts: readonly AccountSessions[] }> {
+    return this.call(
+      this.http.get<{ readonly accounts: readonly AccountSessions[] }>(`${SESSION_API}/sessions`),
+    );
+  }
+
+  /** Ends one session of the account `sid`, with its tokens (D100). */
+  endSession(sid: string, endSid: string): Promise<void> {
+    return this.call(this.http.post<void>(`${SESSION_API}/sessions/end`, { sid, end_sid: endSid }));
+  }
+
+  /** Ends every session of the account, with the tokens of every sign-in (D99). */
+  endAllSessions(sid: string, keepCurrent: boolean): Promise<void> {
+    return this.call(
+      this.http.post<void>(`${SESSION_API}/sessions/end-all`, { sid, keep_current: keepCurrent }),
     );
   }
 
