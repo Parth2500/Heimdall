@@ -10,6 +10,7 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 - Added: all servers share one Data Protection key ring in the database (#68, D91). A sign-in page or a sign-out from one server now works at another server and after a restart. Any server can send the emails of the outbox. The migration `AddDataProtectionKeys` creates the table.
 - Changed (operators): outside Development, a server does not start without `Heimdall:DataProtection:CertificatePath`. `ConnectionStrings:HeimdallPlatform` is now also needed for sign-in. See "Data Protection key ring" in the [runbook](docs/operations.md). During the update to this version, open sign-in pages must load again, and emails that wait in the outbox are dropped.
+- Fixed (browser library): a renewal in progress can no longer bring back a session after `clearSession()` or `logout()`, or replace the user of a new sign-in (#182). `logout()` now drops the tokens in memory before it sends its requests.
 
 #### 2026-12-17
 
