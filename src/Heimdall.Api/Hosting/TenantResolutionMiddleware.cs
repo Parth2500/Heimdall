@@ -37,7 +37,9 @@ internal sealed partial class TenantResolutionMiddleware
         }
 
         var host = context.Request.Host.Host.TrimEnd('.').ToLowerInvariant();
-        var tenant = await _tenants.FindByHostAsync(host, context.RequestAborted).ConfigureAwait(false);
+        var tenant = context.GetEndpoint()?.Metadata.GetMetadata<LastGoodTenantAttribute>() is null
+            ? await _tenants.FindByHostAsync(host, context.RequestAborted).ConfigureAwait(false)
+            : await _tenants.FindByHostOrLastGoodAsync(host, context.RequestAborted).ConfigureAwait(false);
         if (tenant is null)
         {
             // The same empty 404 as an unknown path, so a caller cannot learn which tenants exist.
@@ -74,3 +76,10 @@ internal sealed partial class TenantResolutionMiddleware
     [LoggerMessage(Level = LogLevel.Information, Message = "Request refused: unknown tenant host.")]
     private static partial void LogUnknownHost(ILogger logger);
 }
+
+/// <summary>
+/// Marks an endpoint that still answers during a database outage, with the last good tenants (D95). Every other endpoint
+/// fails. Use it only for public data that changes nothing.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class LastGoodTenantAttribute : Attribute;

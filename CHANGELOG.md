@@ -6,6 +6,10 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-24
+
+- Fixed: the JWKS and discovery failed when the database was down for longer than one minute. They now keep the last good keys and tenants for at most 1 hour (#76, D95). Token issuance still fails. Operators: `Heimdall:SigningKeys:LastGoodLimit`.
+
 #### 2026-12-17
 
 - Fixed (documents): `email_verified` is `true` for a user who entered the sign-up code. Two client pages said that it is always `false`.

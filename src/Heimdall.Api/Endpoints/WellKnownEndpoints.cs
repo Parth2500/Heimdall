@@ -77,12 +77,13 @@ internal static class WellKnownEndpoints
 
     /// <summary>
     /// The tenant's published keys: pending, active, and retired before removal. Each entry has only public members
-    /// (<see cref="RsaPublicJwk"/>).
+    /// (<see cref="RsaPublicJwk"/>). During a database outage it keeps the last good keys (D95), so resource servers can
+    /// still check the tokens that they receive.
     /// </summary>
     public static async Task JwksAsync(HttpContext context, ISigningKeyCache keys, SigningKeyOptions keyOptions)
     {
         var tenantId = TenantResolutionMiddleware.GetRequestContext(context).Tenant.Id;
-        var published = await keys.GetPublishedKeysAsync(tenantId, context.RequestAborted).ConfigureAwait(false);
+        var published = await keys.GetPublishedKeysOrLastGoodAsync(tenantId, context.RequestAborted).ConfigureAwait(false);
         var body = JsonSerializer.SerializeToUtf8Bytes(new JwkSet(published), Json);
         await WriteCacheableAsync(context, body, keyOptions.JwksCacheLifetime).ConfigureAwait(false);
     }
