@@ -21,7 +21,9 @@ public static class HeimdallJwtBearerExtensions
     /// <param name="issuer">The issuer of the tenant, exactly as discovery gives it.</param>
     /// <param name="audience">The audience of this API.</param>
     /// <param name="configure">
-    /// More settings. It cannot change the token checks: issuer, audience, type, algorithm, lifetime, and signature.
+    /// More settings. It cannot change the token checks: issuer, audience, type, algorithm, lifetime, and signature. Of
+    /// <c>TokenValidationParameters</c>, only the names of the claims and of the identity stay. It can change where the
+    /// keys come from (<c>MetadataAddress</c>, <c>Configuration</c>, and the back channel).
     /// </param>
     public static AuthenticationBuilder AddHeimdallJwtBearer(
         this AuthenticationBuilder builder, string issuer, string audience, Action<JwtBearerOptions>? configure = null)
@@ -53,20 +55,8 @@ public static class HeimdallJwtBearerExtensions
 
     private static void Enforce(JwtBearerOptions options, string issuer, string audience, IHttpContextAccessor http, DpopCheck dpop)
     {
-        var checks = options.TokenValidationParameters;
-        checks.ValidateIssuer = true;
-        checks.ValidIssuer = issuer;
-        checks.ValidIssuers = null;
-        checks.ValidateAudience = true;
-        checks.ValidAudience = audience;
-        checks.ValidAudiences = null;
-        checks.ValidateLifetime = true;
-        checks.RequireExpirationTime = true;
-        checks.RequireSignedTokens = true;
-        checks.ValidateIssuerSigningKey = true;
-        checks.ValidTypes = ["at+jwt"];
-        checks.ValidAlgorithms = [SecurityAlgorithms.RsaSha256];
-        checks.ClockSkew = TimeSpan.FromMinutes(5);
+        options.TokenValidationParameters = TokenChecks.For(options.TokenValidationParameters, issuer, audience);
+        options.TokenValidationParameters.ValidTypes = ["at+jwt"];
 
         options.MapInboundClaims = false;
 #pragma warning disable CS0618 // The old validator list would bypass the handler below.
