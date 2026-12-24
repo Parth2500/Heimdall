@@ -5,7 +5,6 @@ This guide is for the operator. It runs Heimdall and PostgreSQL with Docker Comp
 ## Not ready for production yet
 
 - **Heimdall does not start outside Development without a production key store (#34).** You can do steps 1 to 3 now. In step 4, the database and the tunnel start, and the `heimdall` container restarts in a loop until #34 is done.
-- **The commands that create a tenant and register a client come with #186.**
 
 Never set `ASPNETCORE_ENVIRONMENT` to `Development` on this server to pass the key store check. Development keeps the private signing keys in a plain file.
 
@@ -71,7 +70,16 @@ docker compose ps -a
 
 The `migrate` container applies the migrations and stops with exit code 0. The server starts after it.
 
-### 5. Check
+### 5. Create the tenant and the first client
+
+```
+docker compose run --rm -T heimdall create-tenant login.example.com "Example"
+docker compose run --rm -T heimdall register-client login.example.com web-app --name "Web app" --type public --grant authorization_code --grant refresh_token --scope openid --scope offline_access --redirect-uri https://app.example.com/callback
+```
+
+Use the host name from step 3. Token issuance starts after about 12 minutes. The [runbook](operations.md#admin-commands) explains each command and option. A confidential client gets a secret, which the command prints once.
+
+### 6. Check
 
 Run these commands on another computer:
 

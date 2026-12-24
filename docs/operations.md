@@ -1,6 +1,6 @@
 # Operations runbook
 
-This runbook is for the operator of a Heimdall deployment. It covers the database roles, migrations, signing keys, the background jobs, and every configuration section. The security reasons are in the [threat model](threat-model.md). The tables and statements are in the [schema design](schema-design.md).
+This runbook is for the operator of a Heimdall deployment. It covers the database roles, migrations, admin commands, signing keys, the background jobs, and every configuration section. The security reasons are in the [threat model](threat-model.md). The tables and statements are in the [schema design](schema-design.md).
 
 ## Parts of a deployment
 
@@ -16,7 +16,6 @@ The image is chiseled. It has no shell and no package manager. The server runs a
 ## Known limits before production
 
 - **No production key store.** Outside Development, the server does not start until a Key Vault or KMS key store exists (#34). The development key file holds plain private keys.
-- **The Data Protection key ring is local to each server.** The antiforgery tokens of the session API and the sealed `logout_request` (U17) use ASP.NET Core Data Protection. With more than one server, a token from one server fails at another server. A restart can also make the outstanding tokens fail. The user then sees a refused sign-in or a sign-out without its redirect, and must try again. Share the key ring before you run more than one server (#68).
 - **Rate limits are counted for each server.** With N servers, a caller gets up to N times each limit. The sign-in throttle for each account is in the database, so it is exact.
 
 ## Database roles and logins
@@ -26,7 +25,7 @@ The migrations create two group roles. Neither role can log in.
 | Role | Rights | Used by |
 |---|---|---|
 | `heimdall_app` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on `tenants` and the tenant-owned tables. `SELECT` and `INSERT` only on `audit_events`. Row-level security limits each request to its tenant. | Every request (`ConnectionStrings:Heimdall`). |
-| `heimdall_platform` | Sees the rows of every tenant (policy `platform_access`). | The key job's tenant list and the purge job (`ConnectionStrings:HeimdallPlatform`). |
+| `heimdall_platform` | Sees the rows of every tenant (policy `platform_access`). | The key job's tenant list, the purge job, and the Data Protection key ring (`ConnectionStrings:HeimdallPlatform`). |
 
 Create one login for each group role in each environment:
 
@@ -39,7 +38,7 @@ Rules:
 
 - The migrations run as the database owner. Never give the owner login to a server.
 - Never use a superuser login for a server. A superuser bypasses row-level security.
-- Without `ConnectionStrings:HeimdallPlatform`, the platform jobs use `ConnectionStrings:Heimdall`. This works only for a superuser, as in local development.
+- Without `ConnectionStrings:HeimdallPlatform`, the platform jobs and the key ring use `ConnectionStrings:Heimdall`. This works only for a superuser, as in local development. With an application login, sign-in fails.
 - Keep the passwords in the platform's secret store. Never put them in an appsettings file.
 
 ## Migrations
@@ -62,6 +61,80 @@ CI checks the migrations on each pull request:
 - The `rolling-update` job runs the integration tests of the base branch against the new migrations (`tools/ci/rolling-update.sh <base commit>`). It covers only what those tests use. It does not cover data that an existing database already holds.
 
 A new tenant-owned table needs the grants and the row-level security policies in its migration. A test (`RowLevelSecurityTests`) fails the build when a tenant-owned table has no policy.
+
+## Admin commands
+
+The server image has commands to create a tenant, register a client, rotate a client secret, and disable or enable a user. Each command writes an audit event in the same transaction as its change (D92). The commands need no signing key, so they also run before a production key store exists.
+
+Run a command with the application connection string:
+```
+docker run --rm --log-driver none -e ConnectionStrings__Heimdall="<connection string>" heimdall <command>
+```
+Locally: `dotnet run --project src/Heimdall.Api -- <command>`.
+
+`register-client` and `rotate-secret` print a secret once, to standard output. `--log-driver none` keeps it out of the container log. Do not run them in a CI job that stores its output. Logs and errors go to standard error.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The command is done. |
+| 1 | Heimdall refused the command. Nothing changed. |
+| 2 | The arguments are wrong. Nothing changed. |
+| Other | The program failed, for example because the database did not answer. Check the audit log before you run the command again. |
+
+### Create a tenant
+
+```
+create-tenant <host> <name> [--close-registration]
+```
+1. Point the DNS name and the TLS certificate of the host to the proxy.
+2. Run the command. The tenant gets the default lifetimes. Sign-up is open unless you use `--close-registration` (D63).
+3. Wait. A running server creates the first signing key, then the key waits one publish wait. Token issuance starts after about 12 minutes with the default settings.
+
+### Register a client
+
+```
+register-client <tenant host> <client_id> --name <name> --type public|confidential --grant <grant>...
+```
+| Option | Meaning |
+|---|---|
+| `--grant` | `authorization_code`, `client_credentials`, or `refresh_token`. Repeat it for each grant. |
+| `--scope`, `--redirect-uri`, `--audience` | One value each. Repeat the option for more values. |
+| `--post-logout-redirect-uri`, `--backchannel-logout-uri` | The sign-out URIs (D32, D34). |
+| `--resource-audience` | An audience that the client serves as an API, for introspection (D37). |
+| `--jwks-file` | A file with the public keys of a `private_key_jwt` client (D46). The client then gets no secret. |
+| `--no-consent` | The users see no consent page. Use it only for your own apps. |
+| `--require-dpop`, `--require-par` | Every token request needs a DPoP proof (D24). Every authorization request goes through PAR (D43). |
+
+Example for a browser app:
+```
+register-client acme.example.com web-app --name "Web app" --type public --grant authorization_code --grant refresh_token --scope openid --scope offline_access --redirect-uri https://app.example.com/callback
+```
+The client is active at once (D93). Running servers accept it within one server cache lifetime (1 minute by default).
+
+### Rotate a client secret
+
+```
+rotate-secret <tenant host> <client_id> [--overlap <d.hh:mm:ss>]
+```
+1. Run the command. The old secret stays valid for the overlap: 1 day by default, 30 days at most (D94).
+2. Wait one server cache lifetime (1 minute by default). Running servers then accept the new secret.
+3. Give the new secret to the client before the overlap ends.
+
+For a leaked secret, use `--overlap 00:00:00`. Every older secret ends within one server cache lifetime. The client cannot authenticate until it has the new secret.
+
+A client can have two valid secrets. Heimdall refuses another rotation until the older one ends. If you lost the new secret, use `--overlap 00:00:00`.
+
+### Disable and enable a user
+
+```
+disable-user <tenant host> <email or user ID>
+enable-user <tenant host> <email or user ID>
+```
+`disable-user` ends every session, token family, and unused code of the user, and queues the back-channel logouts (D95). An access token still works at a resource server that checks it offline, until it expires (5 minutes by default). `enable-user` lets the user sign in again. The old sessions and tokens stay ended.
+
+### Find the record of a change
+
+The event types are `tenant.created`, `client.registered`, `client.secret_rotated`, `user.disabled`, and `user.enabled`. The correlation ID starts with `cli-` and the command name. The event does not name the person, because all operators use one database login. Keep that record in the platform that starts the container.
 
 ## Signing keys
 
@@ -86,7 +159,40 @@ Use this procedure only when a private key is stolen or exposed.
 3. The key leaves the JWKS at once. Tokens that the key signed stop working at Heimdall. Resource servers refuse them when their JWKS cache expires (10 minutes by default).
 4. Heimdall activates a ready next key, or it creates a new key. Token issuance stops until the new key is active, at most one publish wait.
 5. Another server can sign with the removed key for one server cache lifetime (1 minute by default). Restart all servers if you cannot accept this gap.
+   A server that cannot read the database does not sign, but its JWKS can show the removed key for up to `LastGoodLimit` (1 hour by default, D96). Stop that server.
 6. Find out how the key was exposed before you close the incident.
+
+## Data Protection key ring
+
+Data Protection keys are not signing keys. They protect values that only Heimdall reads: the antiforgery tokens, the sealed `logout_request`, and the email outbox. All servers share one key ring in the table `data_protection_keys` (D91). A certificate encrypts the keys. Heimdall creates the next key without an operator, about every 90 days.
+
+### Create the certificate
+
+1. Create an RSA key and a self-signed certificate. Heimdall does not check the certificate chain or the end date.
+   ```
+   openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=heimdall-key-ring" -keyout key-ring.key -out key-ring.crt
+   ```
+2. Put both in one PKCS#12 file. The command asks for a password.
+   ```
+   openssl pkcs12 -export -inkey key-ring.key -in key-ring.crt -out key-ring.pfx
+   ```
+3. Delete `key-ring.key`. Keep `key-ring.pfx` and its password in the secret store.
+4. Mount the file in each server. The user with uid 1654 must be able to read it.
+5. Set `Heimdall:DataProtection:CertificatePath` and `CertificatePassword` on each server. Use the same certificate on all servers.
+
+### Change the certificate
+
+1. Create the new certificate.
+2. On each server, set `CertificatePath` to the new file. Move the old file to `PreviousCertificates:0:Path` and its password to `PreviousCertificates:0:Password`.
+3. Restart the servers one at a time.
+4. Keep the old certificate for 100 days. After that, no key in use needs it. Then remove it from the configuration.
+
+### Lost or stolen certificate
+
+No lasting data depends on the key ring. A new key ring costs only this: open sign-in pages must load again, and the servers drop the emails that wait in the outbox.
+
+- **Lost:** set a new certificate and restart all servers. Each server creates new keys, because it cannot open the old ones.
+- **Stolen, together with a copy of the database:** stop all servers. Run `DELETE FROM data_protection_keys;` as the database owner. Set a new certificate. Start the servers.
 
 ## Background jobs
 
@@ -104,6 +210,7 @@ Every server runs the four jobs. They are safe to run on many servers at the sam
 ## Health, telemetry, and proxies
 
 - `/health/live` answers when the process runs. `/health/ready` answers when the database answers. The body is one word, `Healthy` or `Unhealthy`.
+- During a database outage, tokens are not issued, but the JWKS and discovery still answer (D96). `/health/ready` is `Unhealthy` then. If the load balancer sends no traffic to a server that is not ready, resource servers cannot reach the JWKS. Put a CDN in front, or send `/.well-known/` to servers that are only live.
 - Set `Heimdall:Health:Port` to a management port. The probes then answer only on that port. Do not publish that port to the internet.
 - Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send OpenTelemetry traces and metrics to a collector. Without it, Heimdall sends nothing. Heimdall's meter is `Heimdall`. Watch `heimdall.security.alerts`: each alert is a code reuse or a refresh token reuse. A person must look at each one.
 - Behind a proxy, list it in `Heimdall:ForwardedHeaders`. Without that, every request seems to come from the proxy, and the rate limits for each IP block everyone together. Heimdall never reads `X-Forwarded-Host`.
@@ -131,6 +238,7 @@ All durations use the .NET format `d.hh:mm:ss`, for example `00:10:00` for 10 mi
 |---|---|---|
 | `JwksCacheLifetime` | 10 minutes | The `max-age` of the JWKS. |
 | `ServerCacheLifetime` | 1 minute | How long one server keeps a tenant's keys in memory. |
+| `LastGoodLimit` | 1 hour | How long the JWKS and discovery keep the last good keys and tenants when the database does not answer (D96). The limit is 1 day. Zero turns it off. |
 | `ActivationCheckInterval` | 30 seconds | How often the key job runs. |
 | `RotationInterval` | 90 days | How long a key signs before the next key replaces it. |
 | `ClockSkew` | 5 minutes | The extra time that a retired key stays in the JWKS after its last token. |
@@ -246,7 +354,15 @@ Heimdall sends email through the outbox and `EmailJob` (D60). Set `Smtp:Host` be
 | `FirstRetryDelay` | 30 seconds | The wait before the first retry. Each later wait is twice as long. |
 | `BatchSize` | 16 | The most rows that one pass sends. |
 
-The metric `heimdall.email.deliveries` counts sends by outcome (`sent`, `failed`, `dropped`). The log names the row and the template, never the address or the code. A row can hold a code, so the outbox values are encrypted. Servers must share one Data Protection key ring (#68), or a server drops the rows of another.
+The metric `heimdall.email.deliveries` counts sends by outcome (`sent`, `failed`, `dropped`). The log names the row and the template, never the address or the code. A row can hold a code, so the outbox values are encrypted. A server that cannot open the key ring drops the rows of the other servers.
+
+### `Heimdall:DataProtection`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `CertificatePath` | None. Required outside Development. | The PKCS#12 file with an RSA certificate and its private key. It encrypts the Data Protection key ring. Development stores the keys in plain form when it is empty. |
+| `CertificatePassword` | None | The password of the file. Keep it in a secret store. |
+| `PreviousCertificates:<n>:Path`, `PreviousCertificates:<n>:Password` | None | Older certificates. They only open existing keys, after a certificate change. |
 
 ### `Heimdall:ForwardedHeaders`
 

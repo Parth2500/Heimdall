@@ -2,7 +2,7 @@
 
 [Documentation home](../documentation.md)
 
-Heimdall has no self-service registration yet. The Heimdall operator registers each client. A later release adds an admin portal for this task.
+Heimdall has no self-service registration yet. The Heimdall operator registers each client with the [`register-client` command](../operations.md#register-a-client). A later release adds an admin portal for this task.
 
 ## What to give the operator
 

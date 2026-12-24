@@ -122,7 +122,7 @@ Heimdall follows Clean Architecture: dependencies point inward, and tests fail t
 | [Client documentation](docs/documentation.md) | How to connect an app or API |
 | [Development guide](docs/development.md) | Tests, the container image, and local tools |
 | [Deploy behind Cloudflare](docs/deploy-cloudflare.md) | Docker Compose and a Cloudflare Tunnel on one server |
-| [Operations runbook](docs/operations.md) | Database roles, migrations, keys, jobs, and configuration |
+| [Operations runbook](docs/operations.md) | Database roles, migrations, admin commands, keys, jobs, and configuration |
 | [Threat model](docs/threat-model.md) | Threats and security decisions |
 | [Schema design](docs/schema-design.md) and [domain model](docs/domain-model.md) | Tables, atomic SQL, and entity rules |
 | [Front-end design](docs/frontend-design.md) and [mockups](docs/mockups/README.md) | The sign-in pages and the demo app |
