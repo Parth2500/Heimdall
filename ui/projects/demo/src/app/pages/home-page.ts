@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, inject, resource, signal } from '@angular/core';
 import { HeimdallClient } from 'heimdall-client';
 import { decodeJwt } from 'jose';
-import { HEIMDALL_ISSUER } from '../auth/auth.config';
+import { HEIMDALL_ISSUER, SAMPLE_API } from '../auth/auth.config';
 import { DemoSession } from '../auth/demo-session';
 import { ClaimsTable } from './claims-table';
 
@@ -51,14 +51,18 @@ function claimsOf(jwt: string | undefined): Record<string, unknown> | null {
       @if (session.unreachable()) {
         <div role="alert" class="hd-problem">
           <p class="hd-problem__title">The demo cannot reach Heimdall</p>
-          <p>
-            Heimdall may not be running, or your browser has not accepted its development
-            certificate. Open
-            <a [href]="discoveryUrl" target="_blank" rel="noopener"
-              >Heimdall's discovery document</a
-            >
-            in a new tab, accept the certificate, then try again.
-          </p>
+          @if (isPublic) {
+            <p>Heimdall runs on a personal computer, which may be off now. Try again later.</p>
+          } @else {
+            <p>
+              Heimdall may not be running, or your browser has not accepted its development
+              certificate. Open
+              <a [href]="discoveryUrl" target="_blank" rel="noopener"
+                >Heimdall's discovery document</a
+              >
+              in a new tab, accept the certificate, then try again.
+            </p>
+          }
         </div>
       }
       @if (session.signedOutHere()) {
@@ -84,6 +88,8 @@ export class HomePage {
   protected readonly session = inject(DemoSession);
   private readonly client = inject(HeimdallClient);
   protected readonly issuer = HEIMDALL_ISSUER;
+  /** Only the public demo has no sample API. */
+  protected readonly isPublic = SAMPLE_API === null;
   protected readonly discoveryUrl = `${HEIMDALL_ISSUER}/.well-known/openid-configuration`;
 
   private readonly tokens = resource({

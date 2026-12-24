@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ClientFrame } from './client-frame';
+import { SAMPLE_API } from './auth/auth.config';
 import { DemoSession } from './auth/demo-session';
 
 @Component({
@@ -26,7 +27,11 @@ import { DemoSession } from './auth/demo-session';
           <a routerLink="/userinfo" routerLinkActive="active" ariaCurrentWhenActive="page"
             >User info</a
           >
-          <a routerLink="/orders" routerLinkActive="active" ariaCurrentWhenActive="page">Orders</a>
+          @if (hasOrders) {
+            <a routerLink="/orders" routerLinkActive="active" ariaCurrentWhenActive="page"
+              >Orders</a
+            >
+          }
           <a routerLink="/tokens" routerLinkActive="active" ariaCurrentWhenActive="page"
             >Refresh and theft</a
           >
@@ -97,6 +102,7 @@ export class App {
   protected readonly session = inject(DemoSession);
   private readonly router = inject(Router);
   protected readonly signingOut = signal(false);
+  protected readonly hasOrders = SAMPLE_API !== null;
   protected readonly host = window.location.host;
 
   protected async signOut(): Promise<void> {
