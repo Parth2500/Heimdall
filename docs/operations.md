@@ -16,7 +16,6 @@ The image is chiseled. It has no shell and no package manager. The server runs a
 ## Known limits before production
 
 - **No production key store.** Outside Development, the server does not start until a Key Vault or KMS key store exists (#34). The development key file holds plain private keys.
-- **The Data Protection key ring is local to each server.** The antiforgery tokens of the session API and the sealed `logout_request` (U17) use ASP.NET Core Data Protection. With more than one server, a token from one server fails at another server. A restart can also make the outstanding tokens fail. The user then sees a refused sign-in or a sign-out without its redirect, and must try again. Share the key ring before you run more than one server (#68).
 - **Rate limits are counted for each server.** With N servers, a caller gets up to N times each limit. The sign-in throttle for each account is in the database, so it is exact.
 
 ## Database roles and logins
@@ -26,7 +25,7 @@ The migrations create two group roles. Neither role can log in.
 | Role | Rights | Used by |
 |---|---|---|
 | `heimdall_app` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on `tenants` and the tenant-owned tables. `SELECT` and `INSERT` only on `audit_events`. Row-level security limits each request to its tenant. | Every request (`ConnectionStrings:Heimdall`). |
-| `heimdall_platform` | Sees the rows of every tenant (policy `platform_access`). | The key job's tenant list and the purge job (`ConnectionStrings:HeimdallPlatform`). |
+| `heimdall_platform` | Sees the rows of every tenant (policy `platform_access`). | The key job's tenant list, the purge job, and the Data Protection key ring (`ConnectionStrings:HeimdallPlatform`). |
 
 Create one login for each group role in each environment:
 
@@ -39,7 +38,7 @@ Rules:
 
 - The migrations run as the database owner. Never give the owner login to a server.
 - Never use a superuser login for a server. A superuser bypasses row-level security.
-- Without `ConnectionStrings:HeimdallPlatform`, the platform jobs use `ConnectionStrings:Heimdall`. This works only for a superuser, as in local development.
+- Without `ConnectionStrings:HeimdallPlatform`, the platform jobs and the key ring use `ConnectionStrings:Heimdall`. This works only for a superuser, as in local development. With an application login, sign-in fails.
 - Keep the passwords in the platform's secret store. Never put them in an appsettings file.
 
 ## Migrations
@@ -88,6 +87,38 @@ Use this procedure only when a private key is stolen or exposed.
 5. Another server can sign with the removed key for one server cache lifetime (1 minute by default). Restart all servers if you cannot accept this gap.
    A server that cannot read the database does not sign, but its JWKS can show the removed key for up to `LastGoodLimit` (1 hour by default, D96). Stop that server.
 6. Find out how the key was exposed before you close the incident.
+
+## Data Protection key ring
+
+Data Protection keys are not signing keys. They protect values that only Heimdall reads: the antiforgery tokens, the sealed `logout_request`, and the email outbox. All servers share one key ring in the table `data_protection_keys` (D91). A certificate encrypts the keys. Heimdall creates the next key without an operator, about every 90 days.
+
+### Create the certificate
+
+1. Create an RSA key and a self-signed certificate. Heimdall does not check the certificate chain or the end date.
+   ```
+   openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=heimdall-key-ring" -keyout key-ring.key -out key-ring.crt
+   ```
+2. Put both in one PKCS#12 file. The command asks for a password.
+   ```
+   openssl pkcs12 -export -inkey key-ring.key -in key-ring.crt -out key-ring.pfx
+   ```
+3. Delete `key-ring.key`. Keep `key-ring.pfx` and its password in the secret store.
+4. Mount the file in each server. The user with uid 1654 must be able to read it.
+5. Set `Heimdall:DataProtection:CertificatePath` and `CertificatePassword` on each server. Use the same certificate on all servers.
+
+### Change the certificate
+
+1. Create the new certificate.
+2. On each server, set `CertificatePath` to the new file. Move the old file to `PreviousCertificates:0:Path` and its password to `PreviousCertificates:0:Password`.
+3. Restart the servers one at a time.
+4. Keep the old certificate for 100 days. After that, no key in use needs it. Then remove it from the configuration.
+
+### Lost or stolen certificate
+
+No lasting data depends on the key ring. A new key ring costs only this: open sign-in pages must load again, and the servers drop the emails that wait in the outbox.
+
+- **Lost:** set a new certificate and restart all servers. Each server creates new keys, because it cannot open the old ones.
+- **Stolen, together with a copy of the database:** stop all servers. Run `DELETE FROM data_protection_keys;` as the database owner. Set a new certificate. Start the servers.
 
 ## Background jobs
 
@@ -249,7 +280,15 @@ Heimdall sends email through the outbox and `EmailJob` (D60). Set `Smtp:Host` be
 | `FirstRetryDelay` | 30 seconds | The wait before the first retry. Each later wait is twice as long. |
 | `BatchSize` | 16 | The most rows that one pass sends. |
 
-The metric `heimdall.email.deliveries` counts sends by outcome (`sent`, `failed`, `dropped`). The log names the row and the template, never the address or the code. A row can hold a code, so the outbox values are encrypted. Servers must share one Data Protection key ring (#68), or a server drops the rows of another.
+The metric `heimdall.email.deliveries` counts sends by outcome (`sent`, `failed`, `dropped`). The log names the row and the template, never the address or the code. A row can hold a code, so the outbox values are encrypted. A server that cannot open the key ring drops the rows of the other servers.
+
+### `Heimdall:DataProtection`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `CertificatePath` | None. Required outside Development. | The PKCS#12 file with an RSA certificate and its private key. It encrypts the Data Protection key ring. Development stores the keys in plain form when it is empty. |
+| `CertificatePassword` | None | The password of the file. Keep it in a secret store. |
+| `PreviousCertificates:<n>:Path`, `PreviousCertificates:<n>:Password` | None | Older certificates. They only open existing keys, after a certificate change. |
 
 ### `Heimdall:ForwardedHeaders`
 

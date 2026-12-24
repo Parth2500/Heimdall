@@ -289,6 +289,16 @@ Rules: a tenant has at most one `active` key and at most one `pending` key. A ke
 
 Each status change is one conditional statement: `UPDATE signing_keys SET status = @new WHERE id = @id AND status = @old`. EF Core writes it, because `status` is a concurrency token. When two servers change the same key, the second update matches no row. That server changes nothing and writes no audit event. The unique index covers the other case, where two servers activate two different keys.
 
+### `data_protection_keys`
+The Data Protection key ring that all servers share (D91). It is a platform table: it has no `tenant_id` and no row-level security. `heimdall_platform` has `SELECT` and `INSERT`. `heimdall_app` has no right.
+
+| Column | Type | Note |
+|---|---|---|
+| `friendly_name` | varchar(200) PK | The name that Data Protection gives, for example `key-<guid>`. |
+| `xml` | text | The key element. Outside Development, a certificate encrypts its secret part. |
+
+The purge job does not touch this table. It gets about four rows each year.
+
 ### `audit_events`
 | Column | Type | Note |
 |---|---|---|

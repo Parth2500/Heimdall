@@ -8,6 +8,8 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 #### 2026-12-24
 
+- Added: all servers share one Data Protection key ring in the database (#68, D91). A sign-in page or a sign-out from one server now works at another server and after a restart. Any server can send the emails of the outbox. The migration `AddDataProtectionKeys` creates the table.
+- Changed (operators): outside Development, a server does not start without `Heimdall:DataProtection:CertificatePath`. `ConnectionStrings:HeimdallPlatform` is now also needed for sign-in. See "Data Protection key ring" in the [runbook](docs/operations.md). During the update to this version, open sign-in pages must load again, and emails that wait in the outbox are dropped.
 - Fixed: the JWKS and discovery failed when the database was down for longer than one minute. They now keep the last good keys and tenants for at most 1 hour (#76, D96). Token issuance still fails. Operators: `Heimdall:SigningKeys:LastGoodLimit`.
 - Fixed: `Heimdall.AspNetCore` with a client secret failed to sign in with `invalid_request`. The package now sends the secret in the `Authorization` header, to the PAR endpoint and to the token endpoint.
 - Security: the settings of an app can no longer replace the token checks of `Heimdall.AspNetCore` (#182). Before, a validator delegate or a signing key on `TokenValidationParameters` replaced a check. An outside caller could not do this.
