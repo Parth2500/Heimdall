@@ -335,7 +335,7 @@ Each entry has `PermitLimit` and `Window` (1 minute by default). The counters ar
 
 | Key | Default `PermitLimit` | Counts |
 |---|---|---|
-| `Login` | 5 | Sign-in attempts for each IP. A request that the CSRF checks refuse does not count. |
+| `Login` | 5 | Sign-in attempts for each IP. A change of a password or an email address also counts, because it checks the password. A request that the CSRF checks refuse does not count. |
 | `Passkey` | 20 | Passkey requests for each IP that check no sign-in: the start of a sign-in, and each change of passkeys. The check of a passkey sign-in counts in `Login`. |
 | `Authorize` | 120 | `/authorize` requests for each IP. |
 | `UserInfo` | 600 | `/userinfo` requests for each IP. |
@@ -345,7 +345,7 @@ Each entry has `PermitLimit` and `Window` (1 minute by default). The counters ar
 | `PublicRevocation` | 60 | `/revoke` requests of public clients for each IP. |
 | `ClientRevocation` | 300 | Successful `/revoke` calls for each confidential client. |
 | `PublicPush` | 60 | `/par` requests of public clients for each IP. |
-| `Challenge` | 10 per hour | Sign-ups that one IP starts. Each can send an email (D61). |
+| `Challenge` | 10 per hour | Sign-ups, password resets, and email changes that one IP starts. Each can send an email (D61). |
 | `ClientFailures` | 60 | Failed `/token` and `/revoke` requests for each IP. |
 | `ClientIssuance` | 300 | Successful token issuances for each confidential client. |
 
@@ -391,7 +391,7 @@ The check runs at sign-up and at password reset, never at sign-in. It sends 5 ch
 
 ### `Heimdall:Email`
 
-Heimdall sends email through the outbox and `EmailJob` (D60). Set `Smtp:Host` before you turn on sign-up. Without a host, outside Development, a send fails, logs the failure, and retries until the row is dropped. The server still runs. Put `Smtp:Password` in a secret store, never in a file of the repository.
+Heimdall sends email through the outbox and `EmailJob` (D60). Set `Smtp:Host` before you turn on sign-up. Without a host, outside Development, a send fails, logs the failure, and retries until the row is dropped. The server still runs. A signed-in user can then still change the password, but not the email address, and gets no notice (D108). Put `Smtp:Password` in a secret store, never in a file of the repository.
 
 | Key | Default | Meaning |
 |---|---|---|

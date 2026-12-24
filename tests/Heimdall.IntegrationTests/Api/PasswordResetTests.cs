@@ -67,7 +67,7 @@ public sealed class PasswordResetTests
         return new Setup(api, tenant, owner, thief, api.ClientFor(tenant.Host));
     }
 
-    private static async Task<string> RefreshTokenOfAsync(Setup setup, BrowserSession browser)
+    private static async Task<string> CodeOfAsync(BrowserSession browser)
     {
         using var authorize = await browser.SendAsync(HttpMethod.Get, QueryHelpers.AddQueryString("oauth/v1/authorize", new Dictionary<string, string?>
         {
@@ -79,8 +79,11 @@ public sealed class PasswordResetTests
             ["code_challenge_method"] = "S256",
         }));
         var location = authorize.Headers.Location!.OriginalString;
-        var code = QueryHelpers.ParseQuery(location[location.IndexOf('?', StringComparison.Ordinal)..])["code"].ToString();
-        using var token = await setup.Http.PostAsync("oauth/v1/token", new FormUrlEncodedContent(
+        return QueryHelpers.ParseQuery(location[location.IndexOf('?', StringComparison.Ordinal)..])["code"].ToString();
+    }
+
+    private static Task<HttpResponseMessage> RedeemAsync(Setup setup, string code) =>
+        setup.Http.PostAsync("oauth/v1/token", new FormUrlEncodedContent(
         [
             new("grant_type", "authorization_code"),
             new("code", code),
@@ -88,6 +91,10 @@ public sealed class PasswordResetTests
             new("redirect_uri", Callback),
             new("client_id", "web-app"),
         ]));
+
+    private static async Task<string> RefreshTokenOfAsync(Setup setup, BrowserSession browser)
+    {
+        using var token = await RedeemAsync(setup, await CodeOfAsync(browser));
         Assert.Equal(HttpStatusCode.OK, token.StatusCode);
         return JsonDocument.Parse(await token.Content.ReadAsStringAsync()).RootElement.GetProperty("refresh_token").GetString()!;
     }
@@ -218,6 +225,23 @@ public sealed class PasswordResetTests
         Assert.Equal([EmailTemplate.ResetCode, EmailTemplate.PasswordChanged], mails.Select(m => m.Template));
         Assert.Null(mails[1].Values.Code);
         Assert.Equal(Email, mails[1].Recipient);
+    }
+
+    [DockerFact]
+    public async Task A_code_that_no_client_redeemed_stops_working_after_a_reset()
+    {
+        await using var setup = await SetUpAsync();
+        var unredeemed = await CodeOfAsync(setup.Thief);
+        var (visitor, code) = await StartAsync(setup);
+        using var _ = visitor;
+        using var verified = await CodeAsync(visitor, code);
+        using var changed = await PasswordAsync(visitor);
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+
+        using var token = await RedeemAsync(setup, unredeemed);
+
+        Assert.Equal(HttpStatusCode.BadRequest, token.StatusCode);
+        Assert.Contains("invalid_grant", await token.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [DockerFact]

@@ -1,6 +1,6 @@
 # Decision records
 
-The current decisions are in the decision tables: D1 to D104 in the [threat model](../threat-model.md), and U1 to U21 in the [front-end design](../frontend-design.md). A table shows only what is true now.
+The current decisions are in the decision tables: D1 to D108 in the [threat model](../threat-model.md), and U1 to U22 in the [front-end design](../frontend-design.md). A table shows only what is true now.
 
 A decision record keeps the history. Each record is one change to a decision: what was true before, what is true after, and the reason. A correction to the first draft also gets a record. A new decision gets a row in its table and no record.
 
@@ -45,3 +45,4 @@ A decision record keeps the history. Each record is one change to a decision: wh
 | [DR-028](028-own-server-behind-cloudflare.md) | 2026-12-24 | Heimdall runs on one server behind a Cloudflare Tunnel |
 | [DR-029](029-encrypted-signing-keys.md) | 2026-12-24 | The signing keys are encrypted in the database (#34) |
 | [DR-030](030-sign-out-deletes-unused-codes.md) | 2026-12-24 | A sign-out also deletes the unused codes of the session (#192) |
+| [DR-031](031-reset-deletes-codes-and-notices-need-email.md) | 2026-12-24 | A password reset deletes the unused codes, and a notice needs an email service (#191) |

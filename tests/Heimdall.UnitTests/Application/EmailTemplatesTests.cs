@@ -9,6 +9,7 @@ public sealed class EmailTemplatesTests
     [Theory]
     [InlineData(EmailTemplate.SignUpCode)]
     [InlineData(EmailTemplate.ResetCode)]
+    [InlineData(EmailTemplate.EmailChangeCode)]
     public void A_code_email_has_the_code_in_the_body_and_never_in_the_subject(EmailTemplate template)
     {
         var message = EmailTemplates.Render(template, "a@example.com", WithCode);
@@ -24,6 +25,9 @@ public sealed class EmailTemplatesTests
     [InlineData(EmailTemplate.SignUpAccountExists)]
     [InlineData(EmailTemplate.ResetNoAccount)]
     [InlineData(EmailTemplate.PasswordChanged)]
+    [InlineData(EmailTemplate.PasswordChangedByUser)]
+    [InlineData(EmailTemplate.EmailChangeAddressInUse)]
+    [InlineData(EmailTemplate.EmailChanged)]
     public void An_email_without_a_code_holds_no_code_even_when_a_value_is_given(EmailTemplate template)
     {
         // R3: the "account exists" and "no account" emails give a reader nothing to pass on.

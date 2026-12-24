@@ -12,7 +12,7 @@ Each term has one meaning in this document. Do not use a synonym.
 |---|---|
 | Heimdall | This identity provider. It is also the issuer. |
 | Tenant | An isolated domain with its own users, clients, keys, and settings. One Heimdall installation can host many tenants. |
-| Email challenge | One stored attempt to prove control of an email address. It has a purpose (sign-up or reset), a code hash, an expiry, and an attempt count (D57, D58). |
+| Email challenge | One stored attempt to prove control of an email address. It has a purpose (sign-up, reset, or email change), a code hash, an expiry, and an attempt count (D57, D58). |
 | Code | Six random digits that Heimdall sends by email (D57). |
 | Challenge cookie | A `__Host-` cookie with a random secret. It binds an email challenge to the browser that started it (D58). |
 | Outbox | A table of emails that wait for delivery (D60). |
@@ -296,8 +296,8 @@ Context, as of 2026-12-05:
 | D62 | Heimdall creates the user row only after the code and the password are accepted. A correct code sets `email_verified_at`. (R6) | An unproven address creates no account, so nobody can reserve the address of another person. |
 | D63 | Sign-up is open by default. The tenant setting `registration` closes it. A closed tenant shows no sign-up link and refuses the endpoints. (R7) | DR-015, decision 2. |
 | D64 | Sign-up and reset start only from a stored authorization request, as sign-in does (U4). (R8) | No return URL comes from the browser. |
-| D65 | A reset ends every session of the user, revokes every token family, and queues the back-channel logouts, in one transaction. There is no checkbox to keep them. (R9) | A person resets a password when someone else may have it. This removes the checkbox of the `Reset-Password` mockup. |
-| D66 | Heimdall sends a security email after each password change. (R10) | The owner of the account learns of a takeover. |
+| D65 | A reset ends every session of the user, deletes the unredeemed codes (DR-031), revokes every token family, and queues the back-channel logouts, in one transaction. There is no checkbox to keep them. (R9) | A person resets a password when someone else may have it. This removes the checkbox of the `Reset-Password` mockup. |
+| D66 | Heimdall sends a security email after each password change, when it has an email service (D108, DR-031). (R10) | The owner of the account learns of a takeover. |
 | D67 | The password step refuses a breached password (D14). Heimdall uses the Have I Been Pwned range API with `Add-Padding`, and sends 5 characters of a SHA-1 hash. If the API does not answer, the password step fails and asks the user to try again. Sign-in does not call the API. Email goes by SMTP with MailKit. In Development, Heimdall writes each email to a file. (R11, questions 1 and 2) | The range API sends no password. A local list is small or large, and both get old. |
 | D68 | An approval on the consent page writes the consent in the same save as the decision. It adds the scopes to an active consent, or starts a new consent after a revocation. A denial writes no consent. (C1) | The user approved at that moment. A denial is for one request, so it must not block later requests. |
 | D69 | `/authorize` and the resume step show no consent page for a covered request. `prompt=consent` always shows the page. A request with more scopes than the consent shows the page with the new scopes first, and a denial keeps the old consent. With `prompt=none`, a covered request gets a code and any other request gets `consent_required`. (C2) | A client cannot widen its access without the user. |
@@ -537,6 +537,31 @@ Boundary: B1. A signed-in user sees their sessions on every device and ends them
 | Elevation of privilege | A user ends a session of another user by its `sid`. | The session must belong to the user of the cookie (D100). The tenant filter and row-level security also apply (D20). |
 | Elevation of privilege | A code or a refresh token of an ended session still works. | One transaction deletes the codes first and then revokes the families, so a redemption at the same time cannot leave a live family. |
 | Elevation of privilege | An `/authorize` request that read the session before the sign-out inserts its code after it (milliseconds). | Accepted, as for `disable-user`. The new sign-in shows on the page as an earlier sign-in, and the user can end it there. |
+
+## Change of password and email address (issue #191)
+
+Boundary: B1. A signed-in user changes the password or the email address. The page is `/account/security`.
+
+| ID | Decision | Reason |
+|---|---|---|
+| D105 | A change of the password or of the email address needs the current password in the same request. A recent sign-in is not enough, unlike for a passkey (D85). The check is the sign-in check: the same throttle, the same audit events, and the same limit for each IP. | These two values are the way back into the account. A thief with a new session cookie, or a person at an unlocked device, must not take them. A user who forgot the password uses the reset. |
+| D106 | A password change ends every session of the user, deletes the unredeemed codes, revokes every token family (reason `password_change`), and queues the back-channel logouts, in one transaction. Then Heimdall starts a new session for this browser, with a new `sid`. The passkeys stay. The change does nothing when the stored hash is no longer the one that Heimdall checked. | A user often changes a password because someone else may know it. A copy of the old cookie must stop, also a copy from this browser. The apps of this browser get new tokens from the new session with no new sign-in. A reset removes the passkeys (D88) because nobody proved the old password. Here the user did, so the page asks the user to look at the list. The last rule lets a reset win over a change that started before it. |
+| D107 | An email change sends a code to the new address, with the rules of D57 to D61. The code works only with its challenge cookie and in the session that asked. A correct code sets the address and `email_verified_at`, and sends a notice to the old address. The user keeps the `sub`, the sessions, and the token families. | The user must prove the new address, because a reset trusts it. A password change or a sign-out ends the session, so it also stops a pending email change. The address is not a credential, and an app must identify the user by `sub`. |
+| D108 | A deployment outside Development with no SMTP server offers no email change (`403 email_unavailable`), and it queues no notice. A password change still works there. | A code that never arrives is a page that never works. An unproven address would break D62. |
+
+| STRIDE | Threat | Mitigation |
+|---|---|---|
+| Spoofing | A thief with the session cookie sets a new password or address. | The request needs the current password (D105). |
+| Spoofing | A thief with the session cookie guesses the current password here and not at sign-in. | The sign-in throttle counts each guess, and the limit for each IP applies. |
+| Spoofing | A person who knows the password moves the account to their own address. The owner can then not reset the password. | The owner gets a notice at the old address (D107). An operator can disable the account. This risk stays for an account with only a password. |
+| Tampering | CSRF: another site changes the password or the address. | The three CSRF layers of the login API, and the current password. |
+| Tampering | A sign-up code or a reset code changes an address, or the reverse. | A challenge has one purpose. The statement that counts an attempt also compares the session of the challenge, and only an email change has one. |
+| Tampering | An old password that Heimdall checked before a reset sets a new password after it. | The update compares the stored hash (D106). |
+| Repudiation | A user says that they did not make the change. | The audit log has `password.changed`, `email.change_started`, `email.change_code_failed`, and `email.changed`. The events hold no address. |
+| Information disclosure | A signed-in user tests which addresses have accounts. | The answer is the same for every address. A taken address gets an email with no code (D59). A code for a free address that gets an account in the meantime fails like a wrong code. |
+| Denial of service | A signed-in user sends many emails to strangers. | The limits of D61: for each address, and 10 starts each hour for each IP, shared with sign-up and reset. |
+| Elevation of privilege | A thief had a session before the password change and keeps some access. | One transaction ends the sessions, the codes, and the families (D106). Access tokens that a resource server checks offline work until they expire, 5 minutes by default. A passkey that the thief added stays until the user removes it. The page and the email say so. |
+| Elevation of privilege | A sign-in with the old password that Heimdall checked just before the change starts its session just after it (less than a second). | Accepted, also for a reset. The session shows on `/account/sessions`, and the user can end it there. |
 
 ## Passkeys (issue #31)
 

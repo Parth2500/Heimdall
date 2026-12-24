@@ -183,7 +183,7 @@ The family is its own table. Reasons:
 | `absolute_expires_at` | timestamptz | Fixed at creation. Rotation does not change it. |
 | `idle_expires_at` | timestamptz | Moves forward at each rotation. It never passes `absolute_expires_at`. |
 | `revoked_at` | timestamptz, null | |
-| `revoked_reason` | text, null | `reuse_detected`, `user_logout`, `admin`, `user_disabled`, `consent_removed`, `password_reset`. |
+| `revoked_reason` | text, null | `reuse_detected`, `user_logout`, `admin`, `user_disabled`, `consent_removed`, `password_reset`, `password_change`. |
 | `dpop_key_thumbprint` | text, null | The DPoP key of a public client's family (D24). When set, each rotation needs a proof from this key. Check: null or 43 characters. |
 | `sid` | char(22), null | The `sid` of the session that signed the user in (D29). A sign-out revokes every family with this value (D33). Index `(tenant_id, sid)` where not null. No foreign key, because the purge job deletes the session first. |
 
@@ -230,18 +230,19 @@ The outbox of back-channel logouts (D34, D35). The sign-out transaction inserts 
 | `next_attempt_at` | timestamptz | When the next delivery may start. A job that takes a row moves it forward, as a lease. |
 
 ### `email_challenges`
-One sign-up or password reset in progress (D57 to D61). The row holds no code and no cookie secret.
+One sign-up, password reset, or email change in progress (D57 to D61, D107). The row holds no code and no cookie secret.
 
 | Column | Type | Note |
 |---|---|---|
 | `id` | uuid PK | |
 | `tenant_id` | uuid | Row-level security applies. |
-| `purpose` | varchar(16) | Check: `sign_up` or `reset`. |
+| `purpose` | varchar(16) | Check: `sign_up`, `reset`, or `email_change`. |
 | `email_normalized` | text | The address that receives the code. |
 | `name` | text, null | The name for the new user. Sign-up only. |
 | `code_hmac` | bytea | 32 bytes: HMAC-SHA256 over the tenant, the challenge, and the code. The key is outside the database (D58). |
 | `cookie_hash` | bytea | SHA-256 of the challenge cookie secret. **Unique with `tenant_id`.** |
-| `request_id` | uuid | The stored authorization request that the flow returns to (D64). |
+| `request_id` | uuid, null | The stored authorization request that the flow returns to (D64). Null only for an email change (check). |
+| `session_hash` | bytea, null | The `id_hash` of the session that asked for an email change (D107). Set only for that purpose (check). No foreign key: a new sign-in changes the hash, and the challenge then stops working. |
 | `attempts` | int | Check: 0 to 5. |
 | `created_at`, `expires_at`, `verified_at` | timestamptz | A challenge lasts 10 minutes. A verified challenge gets 10 more minutes for the password step. |
 
@@ -253,7 +254,7 @@ The outbox of emails (D60). A request that needs an email inserts one row in its
 | `id` | uuid PK | |
 | `tenant_id` | uuid | Foreign key to `tenants`. |
 | `recipient` | varchar(254) | The address, as the user typed it. |
-| `template` | integer | The email template. Check: 1 to 7. |
+| `template` | integer | The email template. Check: 1 to 11. |
 | `protected_values` | text | The template values as JSON, encrypted with Data Protection. They can hold a code (D58). |
 | `created_at` | timestamptz | The purge job removes a row that is older than one day. |
 | `attempts` | integer | The sends that a job started. Check: not negative. |
@@ -452,7 +453,7 @@ RETURNING *;
 ```
 The attempt counts before the call. The lease (4 call time limits) keeps the row away from other servers during the call. After a success, the pass deletes the row. After a failure, it sets `next_attempt_at` to `@now + 30 s × 2^(attempts − 1)`. After the fifth retry fails, it deletes the row and writes the audit event `backchannel_logout.dropped`. A server that stops during a call leaves the row, and the lease brings it back. So a client can get two logout tokens for one sign-out. Each has its own `jti` and names the same session.
 
-**Reset a password** (`EfPasswordResetStore`, D65). Five statements in one transaction. The first is the guard: a missing or disabled user matches no row, and the rest does not run.
+**Reset a password** (`EfPasswordResetStore.ResetAsync`, D65). Six statements in one transaction. The first is the guard: a missing or disabled user matches no row, and the rest does not run.
 ```sql
 UPDATE users SET password_hash = @hash, password_changed_at = @now
 WHERE  tenant_id = @tenant AND id = @user AND status = 'active';
@@ -462,12 +463,28 @@ WHERE  tenant_id = @tenant AND user_id = @user AND revoked_at IS NULL;
 
 DELETE FROM passkeys WHERE tenant_id = @tenant AND user_id = @user;  -- D88
 
+DELETE FROM authorization_codes
+WHERE  tenant_id = @tenant AND user_id = @user AND family_id IS NULL;  -- DR-031
+
 UPDATE token_families SET revoked_at = @now, revoked_reason = 'password_reset'
 WHERE  tenant_id = @tenant AND user_id = @user AND revoked_at IS NULL;
 
 INSERT INTO backchannel_logouts (...)  -- as in "End a session", for every sid of the user
 ```
-The service starts the new session after the commit. The new session is newer than `password_changed_at`, so it stays valid.
+The service starts the new session after the commit. The new session is newer than `password_changed_at`, so it stays valid. The codes go before the families, for the reason in "Remove a consent".
+
+**Change a password** (`EfPasswordResetStore.ChangeAsync`, D106). The same transaction, with these differences. The first statement also has `AND password_hash = @verified_hash`, the hash that matched the current password. When a reset came first, it matches no row, and nothing changes. The passkeys stay. The family reason is `password_change`. The notice in `email_outbox` commits with the change.
+
+**Change an email address** (`EfEmailChangeStore`, D107). One transaction, after "Check a sign-up code" counted the attempt and the code was right:
+```sql
+DELETE FROM email_challenges WHERE tenant_id = @tenant AND id = @challenge AND purpose = 'email_change';
+
+UPDATE users SET email = @new, email_normalized = @new, email_verified_at = @now
+WHERE  tenant_id = @tenant AND id = @user AND status = 'active' AND email_normalized = @old;
+
+INSERT INTO email_outbox (...);  -- the notice to the old address
+```
+The delete is the lock: a second request with the same code finds no row. When a statement matches no row, or the unique index on `email_normalized` refuses the new address, the transaction rolls back.
 
 **Rotate a client secret** (`EfAdministrationStore.RotateSecretAsync`, D94). One transaction locks the client row with `FOR UPDATE`, reads the valid secrets, sets `expires_at` of the old one (or `revoked_at` with a zero overlap), and inserts the new secret and the audit event. A second rotation waits on the lock, then counts the new secret. So a client never has three valid secrets.
 
@@ -492,7 +509,7 @@ The first statement has no status condition, so an operator can run the command 
 
 **Add a passkey** (`EfPasskeyStore.TrySaveAsync`, D88). One transaction locks the live session row with `FOR SHARE`, then inserts the passkey and the email. A password reset updates that row first. So the reset waits and then removes the passkey, or the insert finds no live session.
 
-**Check a sign-up code** (`EfEmailChallengeStore.TakeAttemptAsync`, D57). One statement adds an attempt, only when the challenge has fewer than 5 attempts, has not expired, and is not verified. It returns the row. Parallel guesses cannot pass the limit. The service then compares the HMAC in constant time. `MarkVerifiedAsync` sets `verified_at` once. `DeleteAsync` ends the challenge before the user row is made, so one challenge creates one account.
+**Check a sign-up code** (`EfEmailChallengeStore.TakeAttemptAsync`, D57). One statement adds an attempt, only when the challenge has fewer than 5 attempts, has not expired, and is not verified. It also compares `session_hash`, which is null for a sign-up and a reset. So a code works only in its own flow (D107). It returns the row. Parallel guesses cannot pass the limit. The service then compares the HMAC in constant time. `MarkVerifiedAsync` sets `verified_at` once. `DeleteAsync` ends the challenge before the user row is made, so one challenge creates one account.
 
 **Send an email** (`EmailDelivery`, D60). A pass takes the due rows with the same statement as the back-channel logout pass, on `email_outbox`. The lease is one send time limit for each row of a full batch plus one. The pass sends the rows one after another. After a success, it deletes the row. After a failure, it sets `next_attempt_at` to `@now + 30 s × 2^(attempts − 1)`. After the fifth retry fails, it deletes the row. It deletes at once a row whose values do not open, because no later try can work. A server that stops during a send leaves the row, and the lease brings it back, so a person can get one email twice.
 

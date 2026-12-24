@@ -93,6 +93,8 @@ export interface Accounts {
   readonly sign_in_sid?: string | null;
   /** False when the tenant closed sign-up (D63). The page then shows no sign-up link. */
   readonly can_register?: boolean;
+  /** False when this deployment cannot send a code to a new address (D108). */
+  readonly can_change_email?: boolean;
 }
 
 /** A failed call: the HTTP status, the `error` code of the body, and `Retry-After` in seconds. */
@@ -209,6 +211,28 @@ export class SessionApi {
     return this.call(
       this.http.post<void>(`${SESSION_API}/sessions/end-all`, { sid, keep_current: keepCurrent }),
     );
+  }
+
+  /** Changes the password. Every other session ends, and this browser gets a new one (D106). */
+  changePassword(sid: string, currentPassword: string, newPassword: string): Promise<void> {
+    return this.call(
+      this.http.post<void>(`${SESSION_API}/password`, {
+        sid,
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    );
+  }
+
+  /** Sends a code to the new address. The answer is the same for every address (D107). */
+  startEmailChange(sid: string, password: string, newEmail: string): Promise<void> {
+    return this.call(
+      this.http.post<void>(`${SESSION_API}/email`, { sid, password, new_email: newEmail }),
+    );
+  }
+
+  confirmEmailChange(sid: string, code: string): Promise<void> {
+    return this.call(this.http.post<void>(`${SESSION_API}/email/confirm`, { sid, code }));
   }
 
   consentPrompt(requestId: string): Promise<ConsentPrompt> {

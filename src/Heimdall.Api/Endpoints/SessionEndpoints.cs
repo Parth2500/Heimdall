@@ -4,6 +4,7 @@ using Heimdall.Api.Hosting;
 using Heimdall.Application.Authorization;
 using Heimdall.Application.Common;
 using Heimdall.Application.Consents;
+using Heimdall.Application.Credentials;
 using Heimdall.Application.Logout;
 using Heimdall.Application.Sessions;
 using Heimdall.Application.Users;
@@ -114,6 +115,7 @@ internal static partial class SessionEndpoints
         MapRegistration(group);
         MapPasskeys(group);
         MapSessions(group);
+        MapCredentials(group);
     }
 
     /// <summary>Issues the antiforgery tokens. The page calls it before the login form.</summary>
@@ -275,7 +277,7 @@ internal static partial class SessionEndpoints
     /// The accounts of this browser, for the account picker and the sign-in page (D55). Same origin only: Heimdall sends
     /// no CORS headers, so no other site can read the list.
     /// </summary>
-    private static async Task<IResult> AccountsAsync(HttpContext context, AuthorizationService authorization)
+    private static async Task<IResult> AccountsAsync(HttpContext context, AuthorizationService authorization, CredentialManagement credentials)
     {
         OAuthResponses.NoStore(context.Response);
         var requestId = context.Request.Query["request_id"];
@@ -292,7 +294,8 @@ internal static partial class SessionEndpoints
                 list.ClientName,
                 list.LoginHint,
                 list.SignInSid,
-                TenantResolutionMiddleware.GetRequestContext(context).Tenant.RegistrationOpen),
+                TenantResolutionMiddleware.GetRequestContext(context).Tenant.RegistrationOpen,
+                credentials.CanChangeEmail),
             Json);
     }
 
@@ -633,7 +636,8 @@ internal static partial class SessionEndpoints
         [property: JsonPropertyName("client_name")] string? ClientName,
         [property: JsonPropertyName("login_hint")] string? LoginHint,
         [property: JsonPropertyName("sign_in_sid")] string? SignInSid,
-        [property: JsonPropertyName("can_register")] bool CanRegister);
+        [property: JsonPropertyName("can_register")] bool CanRegister,
+        [property: JsonPropertyName("can_change_email")] bool CanChangeEmail);
 
     private sealed record LogoutResultBody([property: JsonPropertyName("redirect_to")] string RedirectTo);
 

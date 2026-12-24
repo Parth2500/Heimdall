@@ -22,6 +22,7 @@ public sealed partial class AccountPagesTests
     [InlineData("select-account")]
     [InlineData("apps")]
     [InlineData("sessions")]
+    [InlineData("security")]
     [InlineData("signup")]
     [InlineData("reset")]
     public async Task Page_gets_a_strict_policy_with_the_nonce_of_its_body(string page)

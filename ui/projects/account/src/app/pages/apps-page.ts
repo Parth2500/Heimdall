@@ -84,6 +84,8 @@ import { PageFrame } from './page-frame';
             <a class="hd-link" href="/account/passkeys">Passkeys</a>
             {{ ' · ' }}
             <a class="hd-link" href="/account/sessions">Devices and sessions</a>
+            {{ ' · ' }}
+            <a class="hd-link" href="/account/security">Password and email</a>
           </p>
         }
       } @else if (loadFailed()) {

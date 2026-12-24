@@ -144,6 +144,8 @@ function changeMessageFor(error: unknown): string {
           <a class="hd-link" href="/account/apps">Apps with access</a>
           {{ ' · ' }}
           <a class="hd-link" href="/account/sessions">Devices and sessions</a>
+          {{ ' · ' }}
+          <a class="hd-link" href="/account/security">Password and email</a>
         </p>
       } @else if (loadFailed()) {
         <button class="hd-button hd-button--block" type="button" (click)="load()">Try again</button>

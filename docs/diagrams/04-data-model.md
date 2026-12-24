@@ -163,6 +163,7 @@ erDiagram
         bytea code_hmac
         bytea cookie_hash UK
         uuid request_id
+        bytea session_hash
         int attempts
         timestamptz expires_at
         timestamptz verified_at

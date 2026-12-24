@@ -181,7 +181,7 @@ Returns the user's claims (OpenID Connect Core, section 5.3).
 |---|---|
 | `sub` | `openid`. Always present. It equals `sub` in the ID token. |
 | `name` | `profile`. Present when the user gave a name at sign-up. |
-| `email`, `email_verified` | `email`. `email_verified` is true when the user entered a code that Heimdall sent to the address at sign-up. A user that an operator made has `false`. |
+| `email`, `email_verified` | `email`. `email_verified` is true when the user entered a code that Heimdall sent to the address, at sign-up or at a change of the address. A user that an operator made has `false`. |
 
 Heimdall reads the user on each call. A disabled user gets `401` `invalid_token`, even with an unexpired token.
 

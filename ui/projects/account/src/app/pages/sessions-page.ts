@@ -110,12 +110,15 @@ import { PageFrame } from './page-frame';
         @if (list.length > 0) {
           <p class="hd-small hd-muted">
             A sign-out also ends the access of the apps that you used on that device. An app can
-            work for a few more minutes. If you do not recognize a session, reset your password too.
+            work for a few more minutes. If you do not recognize a session, change your password
+            too.
           </p>
           <p class="hd-note">
             <a class="hd-link" href="/account/apps">Apps with access</a>
             {{ ' · ' }}
             <a class="hd-link" href="/account/passkeys">Passkeys</a>
+            {{ ' · ' }}
+            <a class="hd-link" href="/account/security">Password and email</a>
           </p>
         }
       } @else if (loadFailed()) {

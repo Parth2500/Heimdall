@@ -12,10 +12,12 @@ internal sealed class EmailChallengeConfiguration : IEntityTypeConfiguration<Ema
     {
         builder.ToTable("email_challenges", t =>
         {
-            t.HasCheckConstraint("ck_email_challenges_purpose", "purpose IN ('sign_up', 'reset')");
+            t.HasCheckConstraint("ck_email_challenges_purpose", "purpose IN ('sign_up', 'reset', 'email_change')");
             t.HasCheckConstraint("ck_email_challenges_attempts", $"attempts >= 0 AND attempts <= {EmailChallenge.MaxAttempts}");
             t.HasCheckConstraint("ck_email_challenges_code_hmac", $"length(code_hmac) = {EmailChallenge.CodeHmacLength}");
             t.HasCheckConstraint("ck_email_challenges_name", "(purpose = 'sign_up') = (name IS NOT NULL)");
+            t.HasCheckConstraint("ck_email_challenges_session", "(purpose = 'email_change') = (session_hash IS NOT NULL)");
+            t.HasCheckConstraint("ck_email_challenges_request", "(purpose = 'email_change') = (request_id IS NULL)");
         });
 
         builder.HasKey(c => c.Id);
@@ -28,6 +30,7 @@ internal sealed class EmailChallengeConfiguration : IEntityTypeConfiguration<Ema
         builder.Property(c => c.CodeHmac).IsRequired();
         builder.Property(c => c.CookieHash).HasConversion(Converters.Hash);
         builder.Property(c => c.RequestId);
+        builder.Property(c => c.SessionHash).HasConversion(Converters.Hash).HasMaxLength(32);
         builder.Property(c => c.Attempts);
         builder.Property(c => c.CreatedAt);
         builder.Property(c => c.ExpiresAt);

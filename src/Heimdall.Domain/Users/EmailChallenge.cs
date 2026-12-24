@@ -7,6 +7,9 @@ public enum EmailChallengePurpose
 {
     SignUp = 1,
     Reset = 2,
+
+    /// <summary>A signed-in user moves the account to this address (D107).</summary>
+    EmailChange = 3,
 }
 
 /// <summary>
@@ -40,7 +43,8 @@ public sealed class EmailChallenge
         string? name,
         byte[] codeHmac,
         TokenHash cookieHash,
-        Guid requestId,
+        Guid? requestId,
+        TokenHash? sessionHash,
         DateTimeOffset now)
     {
         Id = id;
@@ -51,6 +55,7 @@ public sealed class EmailChallenge
         CodeHmac = codeHmac;
         CookieHash = cookieHash;
         RequestId = requestId;
+        SessionHash = sessionHash;
         CreatedAt = now;
         ExpiresAt = now + Lifetime;
     }
@@ -64,7 +69,7 @@ public sealed class EmailChallenge
     /// <summary>The normalized address. A sign-up for a known address gets a challenge too (D59), and nobody can use it.</summary>
     public string EmailNormalized { get; private set; }
 
-    /// <summary>The display name of a sign-up. Null for a reset.</summary>
+    /// <summary>The display name of a sign-up. Null for the other purposes.</summary>
     public string? Name { get; private set; }
 
     /// <summary>The HMAC of the code (D58).</summary>
@@ -73,8 +78,13 @@ public sealed class EmailChallenge
     /// <summary>The hash of the challenge cookie secret (D58).</summary>
     public TokenHash CookieHash { get; private set; }
 
-    /// <summary>The stored authorization request that started the flow (D64).</summary>
-    public Guid RequestId { get; private set; }
+    /// <summary>The stored authorization request that started the flow (D64). Null for an email change.</summary>
+    public Guid? RequestId { get; private set; }
+
+    /// <summary>
+    /// The session that asked for an email change (D107). Only that session can enter the code. Null for the other purposes.
+    /// </summary>
+    public TokenHash? SessionHash { get; private set; }
 
     public int Attempts { get; private set; }
 
@@ -96,18 +106,10 @@ public sealed class EmailChallenge
         Guid requestId,
         DateTimeOffset now)
     {
-        Guard.NotEmpty(id, nameof(id));
-        Guard.NotEmpty(tenantId, nameof(tenantId));
         Guard.NotEmpty(requestId, nameof(requestId));
-        ArgumentNullException.ThrowIfNull(codeHmac);
-        if (codeHmac.Length != CodeHmacLength)
+        if (purpose is not (EmailChallengePurpose.SignUp or EmailChallengePurpose.Reset))
         {
-            throw new DomainException($"The code HMAC must be {CodeHmacLength} bytes long.");
-        }
-
-        if (!Enum.IsDefined(purpose))
-        {
-            throw new DomainException("The challenge purpose is not known.");
+            throw new DomainException("Only a sign-up or a reset starts from an authorization request.");
         }
 
         if (purpose == EmailChallengePurpose.SignUp)
@@ -119,6 +121,40 @@ public sealed class EmailChallenge
             throw new DomainException("A reset challenge has no name.");
         }
 
+        return Create(id, tenantId, purpose, emailNormalized, name, codeHmac, cookieHash, requestId, null, now);
+    }
+
+    /// <summary>An email change of a signed-in user. It starts from a session, not from an authorization request (D107).</summary>
+    public static EmailChallenge StartEmailChange(
+        Guid id,
+        Guid tenantId,
+        string newEmailNormalized,
+        byte[] codeHmac,
+        TokenHash cookieHash,
+        TokenHash sessionHash,
+        DateTimeOffset now) =>
+        Create(id, tenantId, EmailChallengePurpose.EmailChange, newEmailNormalized, null, codeHmac, cookieHash, null, sessionHash, now);
+
+    private static EmailChallenge Create(
+        Guid id,
+        Guid tenantId,
+        EmailChallengePurpose purpose,
+        string emailNormalized,
+        string? name,
+        byte[] codeHmac,
+        TokenHash cookieHash,
+        Guid? requestId,
+        TokenHash? sessionHash,
+        DateTimeOffset now)
+    {
+        Guard.NotEmpty(id, nameof(id));
+        Guard.NotEmpty(tenantId, nameof(tenantId));
+        ArgumentNullException.ThrowIfNull(codeHmac);
+        if (codeHmac.Length != CodeHmacLength)
+        {
+            throw new DomainException($"The code HMAC must be {CodeHmacLength} bytes long.");
+        }
+
         return new EmailChallenge(
             id,
             tenantId,
@@ -128,6 +164,7 @@ public sealed class EmailChallenge
             codeHmac,
             cookieHash,
             requestId,
+            sessionHash,
             now);
     }
 }
