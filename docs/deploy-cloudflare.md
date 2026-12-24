@@ -99,6 +99,15 @@ docker compose run --rm -T heimdall register-client login.example.com web-app --
 
 Use the host name from step 3. Token issuance starts after about 12 minutes. The [runbook](operations.md#admin-commands) explains each command and option. A confidential client gets a secret, which the command prints once.
 
+With no email service, nobody can sign up. Create the accounts yourself, and close sign-up:
+
+```
+docker compose run --rm heimdall create-user login.example.com you@example.com
+docker compose run --rm -T heimdall set-registration login.example.com closed
+```
+
+The first command asks for the password.
+
 ### 6. Check
 
 Run these commands on another computer:

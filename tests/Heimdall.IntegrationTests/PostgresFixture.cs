@@ -2,6 +2,7 @@ using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Networks;
 using Heimdall.Application;
 using Heimdall.Application.Keys;
+using Heimdall.Application.Users;
 using Heimdall.Infrastructure;
 using Heimdall.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -82,6 +83,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         services.AddHeimdallApplication();
         services.AddHeimdallInfrastructure(connectionString ?? ConnectionString, PlatformConnectionString);
         services.AddDevelopmentKeyFile(KeyFilePath);
+        services.AddSingleton<IBreachedPasswordCheck, NoBreachedPasswordCheck>(); // The Api chooses it from its settings.
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
 

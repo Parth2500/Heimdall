@@ -56,8 +56,8 @@ public enum RotationOutcome
 public sealed record RotatedSecret(RotationOutcome Outcome, string? Secret = null, DateTimeOffset? OldValidUntil = null);
 
 /// <summary>
-/// The use cases of an operator (#186): create a tenant, register a client, rotate its secret, and disable or enable a
-/// user. The caller has the database access of the server, and that access is the authorization (D92).
+/// The use cases of an operator (#186): create a tenant, open or close its sign-up, register a client, rotate its
+/// secret, and create, disable, or enable a user. The caller has the database access of the server, and that access is the authorization (D92).
 /// </summary>
 /// <remarks>A value that breaks a rule throws a <see cref="DomainException"/>, and nothing changes.</remarks>
 public sealed class AdministrationService
@@ -73,13 +73,23 @@ public sealed class AdministrationService
 
     private readonly IAdministrationStore _store;
     private readonly IUserStore _users;
+    private readonly IPasswordHasher _hasher;
+    private readonly IBreachedPasswordCheck _breached;
     private readonly PlatformLimits _limits;
     private readonly TimeProvider _time;
 
-    public AdministrationService(IAdministrationStore store, IUserStore users, PlatformLimits limits, TimeProvider time)
+    public AdministrationService(
+        IAdministrationStore store,
+        IUserStore users,
+        IPasswordHasher hasher,
+        IBreachedPasswordCheck breached,
+        PlatformLimits limits,
+        TimeProvider time)
     {
         _store = store;
         _users = users;
+        _hasher = hasher;
+        _breached = breached;
         _limits = limits;
         _time = time;
     }
@@ -114,6 +124,50 @@ public sealed class AdministrationService
         });
         await _store.AddTenantAsync(tenant, audit, cancellationToken).ConfigureAwait(false);
         return tenant;
+    }
+
+    /// <summary>Opens or closes sign-up of a tenant (D63). Returns false when it already has this value.</summary>
+    public Task<bool> SetRegistrationAsync(Guid tenantId, bool open, string correlationId, CancellationToken cancellationToken) =>
+        _store.SetRegistrationAsync(
+            tenantId,
+            open,
+            Audit(tenantId, AuditEventTypes.TenantChanged, correlationId, _time.GetUtcNow(), data: new()
+            {
+                ["registration_open"] = open ? "true" : "false",
+            }),
+            cancellationToken);
+
+    /// <summary>
+    /// Creates an active user with a password (D104). The password passes the same checks as at sign-up (D14, D67). Nobody
+    /// proved the address with a code, so it stays unverified.
+    /// </summary>
+    /// <exception cref="Common.ConcurrentUpdateException">The tenant has a user with this email address.</exception>
+    public async Task<User> CreateUserAsync(Guid tenantId, string email, string password, string correlationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+        if (!User.IsValidEmail(email?.Trim()))
+        {
+            throw new DomainException("The email address is not valid.");
+        }
+
+        if (PasswordPolicy.Check(password) is { } problem)
+        {
+            throw new DomainException(problem);
+        }
+
+        switch (await _breached.CheckAsync(password, cancellationToken).ConfigureAwait(false))
+        {
+            case BreachCheckResult.Breached:
+                throw new DomainException("The password is in the list of breached passwords. Choose another one.");
+            case BreachCheckResult.Unavailable:
+                throw new DomainException("The breached-password check did not answer. Try again later.");
+        }
+
+        var now = _time.GetUtcNow();
+        var hash = await _hasher.HashAsync(password, cancellationToken).ConfigureAwait(false);
+        var user = User.Create(Guid.CreateVersion7(), tenantId, email!, hash, now);
+        await _store.AddUserAsync(user, Audit(tenantId, AuditEventTypes.UserCreated, correlationId, now, subjectUserId: user.Id), cancellationToken).ConfigureAwait(false);
+        return user;
     }
 
     /// <summary>Registers an active client. The operator who runs this is the admin who approves it (D93).</summary>
