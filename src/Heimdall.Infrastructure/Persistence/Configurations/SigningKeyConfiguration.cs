@@ -23,7 +23,8 @@ internal sealed class SigningKeyConfiguration : IEntityTypeConfiguration<Signing
         builder.Property(k => k.Kid).HasMaxLength(64).IsRequired();
         builder.HasIndex(k => new { k.TenantId, k.Kid }).IsUnique();
         builder.Property(k => k.PublicJwk).HasColumnType("jsonb").IsRequired();
-        builder.Property(k => k.PrivateKeyRef).HasMaxLength(512).IsRequired();
+        // An encrypted RSA key (D97) has about 1700 characters with 2048 bits, and about 3300 with 4096 bits.
+        builder.Property(k => k.PrivateKeyRef).HasMaxLength(4096).IsRequired();
         // A concurrency token: each status change is UPDATE ... WHERE id = @id AND status = @old. When two servers
         // change the same key, the second update matches no row and fails, so only one change and one audit event happen.
         builder.Property(k => k.Status)

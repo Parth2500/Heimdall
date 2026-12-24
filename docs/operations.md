@@ -11,11 +11,11 @@ This runbook is for the operator of a Heimdall deployment. It covers the databas
 | PostgreSQL | All state. The servers keep only caches. |
 | Reverse proxy | It ends TLS and passes the original `Host` header. Heimdall refuses plain HTTP from a client (D1). It must offer the hybrid post-quantum key exchange `X25519MLKEM768` (D56). nginx gets it from OpenSSL 3.5 or later. Caddy has it from version 2.10. Kestrel on Linux offers it by default with OpenSSL 3.5 or later. On Windows, turn it on with `Enable-TlsEccCurve -Name "X25519_MLKEM768" -Position 0`. Check: `openssl s_client -connect <host>:443 -tls1_3 -brief` prints `Negotiated TLS1.3 group: X25519MLKEM768`. |
 
-The image is chiseled. It has no shell and no package manager. The server runs as uid 1654. Configuration comes from environment variables, for example `ConnectionStrings__Heimdall`.
+The image is chiseled. It has no shell and no package manager. The server runs as uid 1654. Configuration comes from environment variables, for example `ConnectionStrings__Heimdall`. [Deploy Heimdall on one server behind Cloudflare](deploy-cloudflare.md) puts these parts together with Docker Compose.
 
 ## Known limits before production
 
-- **No production key store.** Outside Development, the server does not start until a Key Vault or KMS key store exists (#34). The development key file holds plain private keys.
+- **A person who controls the server can copy the signing keys.** The master key is on the server (D97, DR-029).
 - **Rate limits are counted for each server.** With N servers, a caller gets up to N times each limit. The sign-in throttle for each account is in the database, so it is exact.
 
 ## Database roles and logins
@@ -64,7 +64,7 @@ A new tenant-owned table needs the grants and the row-level security policies in
 
 ## Admin commands
 
-The server image has commands to create a tenant, register a client, rotate a client secret, and disable or enable a user. Each command writes an audit event in the same transaction as its change (D92). The commands need no signing key, so they also run before a production key store exists.
+The server image has commands to create a tenant, register a client, rotate a client secret, and disable or enable a user. Each command writes an audit event in the same transaction as its change (D92). The commands need no signing key.
 
 Run a command with the application connection string:
 ```
@@ -153,7 +153,9 @@ Use this procedure only when a private key is stolen or exposed.
 1. Find the `kid` of the key. It is in the JWT header and in the JWKS.
 2. Run the command with the application connection string:
    ```
-   docker run --rm -e ConnectionStrings__Heimdall="<connection string>" heimdall remove-key <tenant host> <kid>
+   docker run --rm -e ConnectionStrings__Heimdall="<connection string>" \
+     -v <master key file>:/master.key:ro -e Heimdall__KeyStore__MasterKeyPath=/master.key \
+     heimdall remove-key <tenant host> <kid>
    ```
    Locally: `dotnet run --project src/Heimdall.Api -- remove-key <tenant host> <kid>`.
 3. The key leaves the JWKS at once. Tokens that the key signed stop working at Heimdall. Resource servers refuse them when their JWKS cache expires (10 minutes by default).
@@ -161,6 +163,25 @@ Use this procedure only when a private key is stolen or exposed.
 5. Another server can sign with the removed key for one server cache lifetime (1 minute by default). Restart all servers if you cannot accept this gap.
    A server that cannot read the database does not sign, but its JWKS can show the removed key for up to `LastGoodLimit` (1 hour by default, D96). Stop that server.
 6. Find out how the key was exposed before you close the incident.
+
+### Change the master key
+
+The master key encrypts the private signing keys in the database (D97). All servers need the same file.
+
+1. Create the new key: `openssl rand -base64 32 > master-new.key`. The user with uid 1654 must be able to read the file.
+2. On each server, add the new file to `Heimdall:KeyStore:PreviousMasterKeyPaths`. Restart the servers one at a time. Now every server can open a key that another server creates in step 3.
+3. On each server, set `MasterKeyPath` to the new file, and put the old file in `PreviousMasterKeyPaths`. Restart the servers one at a time. With one server, skip step 2.
+4. New signing keys now use the new master key. Keep the old file until no `pending` or `active` row of `signing_keys` has its ID. The next rotation does this, after 90 days by default. The ID is the second part of `private_key_ref`:
+   ```sql
+   SELECT kid, status, split_part(private_key_ref, ':', 2) AS master_key_id FROM signing_keys;
+   ```
+
+### Lost or stolen master key
+
+- **Lost:** Heimdall cannot sign. Set a new master key and restart the servers. Then run `remove-key` for the pending key and the active key of each tenant.
+- **Stolen, together with a copy of the database:** every signing key is exposed. Set a new master key without the old one, and restart the servers. Then run `remove-key` for every key in the JWKS of each tenant.
+
+`remove-key` stops token issuance for that tenant for one publish wait.
 
 ## Data Protection key ring
 
@@ -243,6 +264,13 @@ All durations use the .NET format `d.hh:mm:ss`, for example `00:10:00` for 10 mi
 | `RotationInterval` | 90 days | How long a key signs before the next key replaces it. |
 | `ClockSkew` | 5 minutes | The extra time that a retired key stays in the JWKS after its last token. |
 | `DevelopmentKeyFile` | `.local/signing-keys.json` | Development only. The file of plain private keys, relative to the server folder. |
+
+### `Heimdall:KeyStore`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `MasterKeyPath` | None. Required outside Development. | A file with the master key: 32 random bytes in base64 (D97). Without it, Development uses the development key file. |
+| `PreviousMasterKeyPaths` | Empty | Older master keys. They only open existing signing keys. |
 
 ### `Heimdall:PlatformLimits`
 

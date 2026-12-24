@@ -157,7 +157,7 @@ docker build -t heimdall-migrate --target migrate .
   ```
   docker run --rm heimdall-migrate --connection "<owner connection string>"
   ```
-- Outside Development, the server refuses to start until a production key store exists (#34). The development key file holds plain private keys, so it is allowed only in Development.
+- Outside Development, the server refuses to start without `Heimdall:KeyStore:MasterKeyPath` (D97). The development key file holds plain private keys, so it is allowed only in Development.
 
 ## Operations
 

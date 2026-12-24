@@ -3,6 +3,10 @@
 ##
 ## Get latest from `dotnet new gitignore`
 
+# Secrets of a deployment (deploy/init.sh)
+deploy/heimdall.env
+deploy/secrets/
+
 # dotenv files
 .env
 

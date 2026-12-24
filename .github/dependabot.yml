@@ -52,6 +52,15 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "dotnet/aspnet"
         update-types: ["version-update:semver-major"]
+  # The images in deploy/compose.yml.
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+    ignore:
+      # A new PostgreSQL major cannot read the data volume of the old one. Move it by hand, with a dump and a restore.
+      - dependency-name: "*postgres"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /ui
     schedule:
