@@ -140,6 +140,23 @@ public class UserInfoServiceTests
         Assert.Null(claims.EmailVerified);
     }
 
+    [Theory]
+    [InlineData("openid profile", "Alice")]
+    [InlineData("openid email", null)]
+    [InlineData("openid", null)]
+    public async Task Only_the_profile_scope_releases_the_name(string scope, string? expected)
+    {
+        var named = User.Register(Guid.CreateVersion7(), _tenant.Id, "named@example.com", "hash", "Alice", Now);
+        var family = TokenFamily.Start(
+            Guid.CreateVersion7(), _tenant.Id, Guid.CreateVersion7(), named.Id, Guid.CreateVersion7(), scope, Lifetimes, Now);
+        _tokens.Users.Add(named);
+        _tokens.Families.Add(family);
+
+        var claims = (await Get(Token(subject: named.Id.ToString(), scope: scope, familyId: family.Id))).Value;
+
+        Assert.Equal(expected, claims.Name);
+    }
+
     [Fact]
     public async Task Token_that_fails_validation_is_invalid_token()
     {

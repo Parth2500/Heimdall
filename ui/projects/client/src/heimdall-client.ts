@@ -10,6 +10,7 @@ import {
   ErrorResponse,
   IndexedDbDPoPStore,
   InMemoryWebStorage,
+  OidcClient,
   User,
   UserManager,
   UserManagerSettings,
@@ -145,6 +146,9 @@ export class HeimdallClient {
   /** The renewals that are not done, by resource. */
   private readonly renewals = new Map<string, Promise<string>>();
   private queue: Promise<unknown> = Promise.resolve();
+  /** Goes up when a session ends or starts. A renewal of an older session must change nothing. */
+  private session = 0;
+  private signOut?: Promise<void>;
   /** The access tokens by audience. A Heimdall token names one audience (D22). */
   private readonly accessTokens = new Map<string, { token: string; expiresAt: number }>();
   /** The audience of the token from the sign-in: the one that a call with no resource asks for. */
@@ -226,20 +230,22 @@ export class HeimdallClient {
     return this.renew(manager, options.resource);
   }
 
-  /** Revokes the refresh token, then ends the session at Heimdall (RP-initiated logout). */
-  async logout(): Promise<void> {
-    const manager = await this.ready();
-    try {
-      // First, so the family ends even when the user does not confirm at Heimdall.
-      await manager.revokeTokens(['refresh_token']);
-    } catch {
-      // The sign-out at Heimdall revokes the family too.
-    }
-    await manager.signoutRedirect();
+  /**
+   * Drops every token in memory, revokes the refresh token, then ends the session at Heimdall
+   * (RP-initiated logout).
+   */
+  logout(): Promise<void> {
+    // A second call has no ID token left to send, so it shares the first one.
+    this.signOut ??= this.endEverywhere().finally(() => (this.signOut = undefined));
+    return this.signOut;
   }
 
-  /** Drops every token in memory without a call to Heimdall. */
+  /**
+   * Drops every token in memory without a call to Heimdall. A renewal in progress cannot bring the
+   * session back: its answer is dropped, and its caller gets an `InteractionRequiredError`.
+   */
   async clearSession(): Promise<void> {
+    this.dropRenewals();
     this.accessTokens.clear();
     await (await this.ready()).removeUser();
   }
@@ -294,6 +300,8 @@ export class HeimdallClient {
    * signature, `iss`, `aud`, `exp`, and `typ` are checked here (OpenID Connect Core, 3.1.3.7).
    */
   private async signedIn(manager: UserManager, user: User | undefined): Promise<HeimdallAccount> {
+    // The library has stored the new user. A renewal for the old one must not replace it.
+    const session = this.dropRenewals();
     try {
       await jwtVerify(user?.id_token ?? '', await this.keys(manager), {
         issuer: this.config.issuer,
@@ -307,10 +315,38 @@ export class HeimdallClient {
       await manager.removeUser();
       throw error;
     }
+    if (session !== this.session) {
+      // The app ended the session while the keys were on their way.
+      throw new InteractionRequiredError();
+    }
     // A new sign-in can be another user. No token of the old one may stay.
     this.accessTokens.clear();
     this.defaultAudience = audienceOf(user!.access_token);
     return accountOf(this.announce(user));
+  }
+
+  private async endEverywhere(): Promise<void> {
+    const manager = await this.ready();
+    const user = await manager.getUser();
+    // First, so no renewal can store or announce tokens while the requests below run.
+    await this.clearSession();
+    try {
+      // Before the redirect, so the family ends even when the user does not confirm at Heimdall.
+      // Any token of the family revokes it, also one that a renewal has just used.
+      if (user?.refresh_token) {
+        await protocolOf(manager).revokeToken(user.refresh_token, 'refresh_token');
+      }
+    } catch {
+      // The sign-out at Heimdall revokes the family too.
+    }
+    await manager.signoutRedirect({ id_token_hint: user?.id_token });
+  }
+
+  /** Cuts off the renewals of the session until now. Returns the number of the next session. */
+  private dropRenewals(): number {
+    this.renewals.clear();
+    this.queue = Promise.resolve();
+    return ++this.session;
   }
 
   private ready(): Promise<UserManager> {
@@ -337,26 +373,57 @@ export class HeimdallClient {
     const key = resource ?? this.defaultAudience ?? '';
     let renewal = this.renewals.get(key);
     if (!renewal) {
+      const session = this.session;
       renewal = this.queue
-        .then(() => this.refresh(manager, resource))
-        .finally(() => this.renewals.delete(key));
+        .then(() => this.refresh(manager, resource, session))
+        .finally(() => {
+          // After a new sign-in, the entry can be a renewal of the new session.
+          if (session === this.session) {
+            this.renewals.delete(key);
+          }
+        });
       this.queue = renewal.catch(() => undefined);
       this.renewals.set(key, renewal);
     }
     return renewal;
   }
 
-  private async refresh(manager: UserManager, resource: string | undefined): Promise<string> {
-    // Without a refresh token, the library would try an iframe.
-    if (!(await manager.getUser())?.refresh_token) {
+  private async refresh(
+    manager: UserManager,
+    resource: string | undefined,
+    session: number,
+  ): Promise<string> {
+    const before = await manager.getUser();
+    if (!before?.refresh_token || session !== this.session) {
       throw new InteractionRequiredError();
     }
     try {
-      const answer = await manager.signinSilent(resource ? { resource } : undefined);
-      const user = this.announce(answer ?? undefined);
+      // Not signinSilent: it stores the answer before this client can check the session.
+      const { refresh_token, id_token, session_state, scope, profile } = before;
+      const state = { refresh_token, id_token, session_state, scope, profile };
+      const answer = await protocolOf(manager).useRefreshToken({
+        state,
+        resource,
+        timeoutInSeconds: manager.settings.silentRequestTimeoutInSeconds,
+      });
+      if (session !== this.session) {
+        throw new InteractionRequiredError();
+      }
+      // The store is in memory, so this call writes at once. A session that ends while the call
+      // returns removes the user again.
+      const user = new User({ ...state, ...answer });
+      await manager.storeUser(user);
+      if (session !== this.session) {
+        throw new InteractionRequiredError();
+      }
+      this.announce(user);
       this.failure = undefined;
       return user.access_token;
     } catch (error) {
+      if (session !== this.session) {
+        // The error is about a session that ended. It says nothing about the current one.
+        throw new InteractionRequiredError();
+      }
       const code = error instanceof ErrorResponse ? error.error : null;
       // Only invalid_grant ends the session. A network error or 429 leaves the token unused.
       if (code === 'invalid_grant') {
@@ -397,6 +464,11 @@ function audienceOf(accessToken: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The protocol calls alone. Unlike the methods of `UserManager`, they store nothing. */
+function protocolOf(manager: UserManager): OidcClient {
+  return new OidcClient(manager.settings, manager.metadataService);
 }
 
 async function remoteKeys(manager: UserManager): Promise<IdTokenKeys> {

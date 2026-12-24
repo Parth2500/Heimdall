@@ -139,6 +139,18 @@ public class ConsentServiceTests
         Assert.Single(_consents.Consents);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Decision_that_loses_every_save_gives_no_decision_and_no_audit_event(bool approve)
+    {
+        _store.LoseEverySave = true;
+
+        AssertError(await Decide(approve), OAuthError.InvalidRequestCode, "request already used");
+        Assert.Equal(0, _store.SaveCount);
+        Assert.Empty(_audit.Events);
+    }
+
     [Fact]
     public async Task Decision_for_a_request_that_is_gone_is_request_already_used()
     {
