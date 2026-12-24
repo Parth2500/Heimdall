@@ -5,6 +5,9 @@ namespace Heimdall.AspNetCore;
 /// <summary>The checks that the access token and the ID token share.</summary>
 internal static class TokenChecks
 {
+    /// <summary>The <c>max-age</c> that Heimdall sends with its JWKS. The default of the handlers is 12 hours.</summary>
+    public static readonly TimeSpan KeyRefresh = TimeSpan.FromMinutes(10);
+
     /// <summary>
     /// New parameters with the package's checks. <see cref="TokenValidationParameters"/> has a delegate or a key property
     /// for almost every check, and each one replaces the check. So the package copies the few members that are not a
