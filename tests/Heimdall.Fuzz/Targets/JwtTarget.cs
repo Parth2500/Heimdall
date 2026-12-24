@@ -42,6 +42,9 @@ internal sealed class JwtTarget : IFuzzTarget
         public ValueTask<IReadOnlyList<RsaPublicJwk>> GetPublishedKeysAsync(Guid tenantId, CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyList<RsaPublicJwk>>([key]);
 
+        public ValueTask<IReadOnlyList<RsaPublicJwk>> GetPublishedKeysOrLastGoodAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            GetPublishedKeysAsync(tenantId, cancellationToken);
+
         public void Invalidate(Guid tenantId)
         {
         }
