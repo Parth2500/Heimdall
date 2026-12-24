@@ -131,7 +131,7 @@ public static class HeimdallJwtBearerExtensions
 
             var confirmation = result.ClaimsIdentity.FindFirst("cnf")?.Value;
             var refusal = http.HttpContext is { } context
-                ? await dpop.RefusalAsync(context.Request, token, confirmation, context.RequestServices.GetRequiredService<IDpopReplayStore>()).ConfigureAwait(false)
+                ? await dpop.RefusalAsync(context.Request, token, confirmation, context.RequestServices.GetRequiredService<IDpopReplayStore>).ConfigureAwait(false)
                 : "There is no request to check.";
             return refusal is null
                 ? result

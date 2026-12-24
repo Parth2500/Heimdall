@@ -329,9 +329,10 @@ public sealed class HeimdallJwtBearerTests : IDisposable
 
     /// <summary>The second exception type is one that the proof parser handles. It must not become "bad proof".</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_failed_store_fails_the_request_and_not_the_token(bool invalidOperation)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_failed_store_fails_the_request_and_not_the_token(bool invalidOperation, bool cannotStart)
     {
         Exception failure = invalidOperation ? new InvalidOperationException("store down") : new TimeoutException("store down");
         await using var api = await StartApiWithLocalKeyAsync(
@@ -345,7 +346,8 @@ public sealed class HeimdallJwtBearerTests : IDisposable
                     return Task.CompletedTask;
                 },
             },
-            services => services.AddSingleton<IDpopReplayStore>(new FailingStore(failure)));
+            // A store that connects when it is created, as in the client guide, can fail there.
+            services => services.AddSingleton<IDpopReplayStore>(_ => cannotStart ? throw failure : new FailingStore(failure)));
         using var key = new ClientKey();
         var token = BoundToken(key);
         var proof = key.Proof("http://localhost/read", DateTimeOffset.UtcNow, htm: "GET", accessToken: token);

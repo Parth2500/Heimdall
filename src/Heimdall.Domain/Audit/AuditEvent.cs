@@ -38,6 +38,7 @@ public static class AuditEventTypes
     public const string ClientSecretRotated = "client.secret_rotated";
     public const string TenantChanged = "tenant.changed";
     public const string TenantCreated = "tenant.created";
+    public const string UserCreated = "user.created";
     public const string UserDisabled = "user.disabled";
     public const string UserEnabled = "user.enabled";
     public const string KeyCreated = "key.created";

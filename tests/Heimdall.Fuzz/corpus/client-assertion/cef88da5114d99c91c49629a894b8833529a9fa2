@@ -1,0 +1,2 @@
+{"alg":"RS256","kid":"rsa"}
+{"iss":"billing","sub":"billing","aud":"https://acme.example.com","jti":"j1","exp":1800000000,"nbf":81e3080}

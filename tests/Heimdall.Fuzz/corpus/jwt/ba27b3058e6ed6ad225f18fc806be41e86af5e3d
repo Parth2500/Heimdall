@@ -1,0 +1,2 @@
+{"alg":"RS256","typ":"at+jwt","kid":"k1"}
+{"iss":"heple.cAm","sub":"{}u","aud":"ap`","client_id":"spa","exp":180000030799998,"scope":"oa0"}

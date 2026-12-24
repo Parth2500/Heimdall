@@ -50,8 +50,17 @@ public class TokenHashTests
     }
 
     [Fact]
-    public void Blank_secret_is_rejected()
+    public void Empty_secret_is_rejected()
     {
-        Assert.Throws<DomainException>(() => TokenHash.Compute(" "));
+        Assert.Throws<DomainException>(() => TokenHash.Compute(string.Empty));
+        Assert.Throws<DomainException>(() => TokenHash.Compute(null!));
+    }
+
+    [Fact]
+    public void White_space_hashes_like_any_other_value()
+    {
+        // The fuzz harness found this (#75): "code=+" passed the check for an empty code, and the hash threw.
+        Assert.NotEqual(TokenHash.Compute(" "), TokenHash.Compute("  "));
+        Assert.Equal(TokenHash.Compute(" "), TokenHash.Compute(" "));
     }
 }

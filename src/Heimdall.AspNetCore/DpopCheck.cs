@@ -30,9 +30,9 @@ internal sealed class DpopCheck(TimeProvider time)
     /// <param name="request">The request that carries the token.</param>
     /// <param name="token">The access token, after its signature and claims passed.</param>
     /// <param name="confirmation">The <c>cnf</c> claim as JSON, or null for a token with no key.</param>
-    /// <param name="store">The store of the used proofs.</param>
+    /// <param name="store">Gets the store of the used proofs. A failure here is a failure of the store.</param>
     /// <exception cref="DpopReplayStoreException">The store failed, so nobody knows whether the proof is new.</exception>
-    public async Task<string?> RefusalAsync(HttpRequest request, string token, string? confirmation, IDpopReplayStore store)
+    public async Task<string?> RefusalAsync(HttpRequest request, string token, string? confirmation, Func<IDpopReplayStore> store)
     {
         var authorization = request.Headers.Authorization.ToString();
         var dpop = authorization.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase);
@@ -55,11 +55,11 @@ internal sealed class DpopCheck(TimeProvider time)
             : "The DPoP proof is not valid.";
     }
 
-    private static async Task<bool> IsNewAsync(IDpopReplayStore store, string proofId, CancellationToken cancellationToken)
+    private static async Task<bool> IsNewAsync(Func<IDpopReplayStore> store, string proofId, CancellationToken cancellationToken)
     {
         try
         {
-            return await store.TryUseAsync(proofId, ProofLifetime, cancellationToken).ConfigureAwait(false);
+            return await store().TryUseAsync(proofId, ProofLifetime, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e)
         {

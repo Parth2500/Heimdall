@@ -62,7 +62,7 @@ public sealed class DpopCheckTests : IDisposable
 
         // RFC 7638: the required members in lexical order.
         var thumbprint = Hash($$"""{"e":"{{e}}","kty":"RSA","n":"{{n}}"}""");
-        return await _check.RefusalAsync(context.Request, Token, $$"""{"jkt":"{{thumbprint}}"}""", _store);
+        return await _check.RefusalAsync(context.Request, Token, $$"""{"jkt":"{{thumbprint}}"}""", () => _store);
     }
 
     [Fact]

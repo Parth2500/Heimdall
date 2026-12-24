@@ -18,7 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Heimdall.IntegrationTests.Api;
 
 /// <summary>
-/// The admin command line (#186, D92 to D95) against PostgreSQL. The commands use the application role, as in production,
+/// The admin command line (#186, D92 to D95, D104) against PostgreSQL. The commands use the application role, as in production,
 /// so row-level security applies.
 /// </summary>
 [Collection(PostgresGroup.Name)]
@@ -50,7 +50,7 @@ public sealed partial class AdminCommandsTests
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var code = await AdminCommands.RunAsync(api.Services, args, output, error, CancellationToken.None);
+        var code = await AdminCommands.RunAsync(api.Services, args, () => Password, output, error, CancellationToken.None);
         api.Time.Advance(api.KeyOptions.ServerCacheLifetime);
         api.Services.GetRequiredService<ITenantDirectory>().Invalidate();
         return new Run(code, output.ToString(), error.ToString());
@@ -306,6 +306,51 @@ public sealed partial class AdminCommandsTests
 
         using var back = await alice.LoginAsync(Email, Password);
         Assert.Equal(HttpStatusCode.NoContent, back.StatusCode);
+    }
+
+    [DockerFact]
+    public async Task A_created_user_signs_in_and_a_second_one_with_the_same_address_is_refused()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var tenant = await api.AddTenantAsync();
+        var other = await api.AddTenantAsync();
+
+        var created = await RunAsync(api, "create-user", tenant.Host, "Alice@Example.com");
+        var second = await RunAsync(api, "create-user", tenant.Host, Email);
+
+        Assert.Equal((0, ""), (created.Code, created.Error));
+        Assert.DoesNotContain(Password, created.Out, StringComparison.Ordinal);
+        Assert.Equal((1, ""), (second.Code, second.Out));
+        var record = Assert.Single(await AuditAsync(api, tenant.Host, AuditEventTypes.UserCreated));
+        Assert.Contains(record.SubjectUserId.ToString()!, created.Out, StringComparison.Ordinal);
+        Assert.Null(await InTenantAsync(api, tenant.Tenant.Id, db => db.Users.Select(u => u.EmailVerifiedAt).SingleAsync()));
+
+        using var browser = new BrowserSession(api, tenant.Host);
+        using var login = await browser.LoginAsync(Email, Password);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        using var elsewhere = new BrowserSession(api, other.Host);
+        using var refused = await elsewhere.LoginAsync(Email, Password);
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+    }
+
+    [DockerFact]
+    public async Task Sign_up_closes_and_opens_for_one_tenant()
+    {
+        await using var api = new HeimdallApiFactory(_postgres);
+        var tenant = await api.AddTenantAsync();
+        var other = await api.AddTenantAsync();
+        async Task<bool> OpenAsync(string host) =>
+            (await api.Services.GetRequiredService<ITenantDirectory>().FindByHostAsync(host, CancellationToken.None))!.RegistrationOpen;
+
+        Assert.Equal(0, (await RunAsync(api, "set-registration", tenant.Host, "closed")).Code);
+        Assert.False(await OpenAsync(tenant.Host));
+        Assert.True(await OpenAsync(other.Host));
+        Assert.Contains("Nothing changed", (await RunAsync(api, "set-registration", tenant.Host, "closed")).Out, StringComparison.Ordinal);
+        Assert.Equal(2, (await RunAsync(api, "set-registration", tenant.Host, "shut")).Code);
+
+        Assert.Equal(0, (await RunAsync(api, "set-registration", tenant.Host, "open")).Code);
+        Assert.True(await OpenAsync(tenant.Host));
+        Assert.Equal(2, (await AuditAsync(api, tenant.Host, AuditEventTypes.TenantChanged)).Count);
     }
 
     [DockerFact]

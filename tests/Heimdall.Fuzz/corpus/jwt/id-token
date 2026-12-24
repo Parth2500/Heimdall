@@ -1,0 +1,2 @@
+{"alg":"RS256","typ":"JWT","kid":"k1"}
+{"iss":"https://acme.example.com","sub":"u","aud":"spa","sid":"AAAAAAAAAAAAAAAAAAAAAA"}
