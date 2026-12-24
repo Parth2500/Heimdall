@@ -21,8 +21,10 @@ public sealed class Session
         Guid userId,
         DateTimeOffset createdAt,
         DateTimeOffset absoluteExpiresAt,
-        SignInMethod method)
+        SignInMethod method,
+        string? device)
     {
+        Device = device;
         Method = method;
         IdHash = idHash;
         Sid = sid;
@@ -33,6 +35,9 @@ public sealed class Session
         AuthTime = createdAt;
         AbsoluteExpiresAt = absoluteExpiresAt;
     }
+
+    /// <summary>The longest <see cref="Device"/>.</summary>
+    public const int MaxDeviceLength = 64;
 
     public TokenHash IdHash { get; }
 
@@ -55,19 +60,30 @@ public sealed class Session
     /// <summary>The method of the latest sign-in (D89).</summary>
     public SignInMethod Method { get; private init; }
 
+    /// <summary>
+    /// The browser and system that signed in, such as "Firefox on Windows", so that the user knows the session again
+    /// (D98). It comes from the User-Agent header, which any caller can set, so no rule may depend on it.
+    /// </summary>
+    public string? Device { get; }
+
     public DateTimeOffset? RevokedAt { get; private set; }
 
     /// <summary>
     /// Starts a session after a successful sign-in. The caller creates a new ID and a new <c>sid</c> each time (D13, D29).
     /// </summary>
-    public static Session Start(TokenHash idHash, string sid, Guid tenantId, Guid userId, TimeSpan absoluteLifetime, DateTimeOffset now, SignInMethod method = SignInMethod.Password)
+    public static Session Start(TokenHash idHash, string sid, Guid tenantId, Guid userId, TimeSpan absoluteLifetime, DateTimeOffset now, SignInMethod method = SignInMethod.Password, string? device = null)
     {
         SessionSid.Require(sid, nameof(sid));
         Guard.NotEmpty(tenantId, nameof(tenantId));
         Guard.NotEmpty(userId, nameof(userId));
         Guard.Positive(absoluteLifetime, nameof(absoluteLifetime));
 
-        return new Session(idHash, sid, tenantId, userId, now, now + absoluteLifetime, method);
+        if (device?.Length > MaxDeviceLength)
+        {
+            throw new DomainException($"A device name has at most {MaxDeviceLength} characters.");
+        }
+
+        return new Session(idHash, sid, tenantId, userId, now, now + absoluteLifetime, method, device);
     }
 
     /// <summary>
@@ -106,7 +122,7 @@ public sealed class Session
             throw new DomainException("A sign-in needs a new session ID.");
         }
 
-        return new Session(newIdHash, Sid, TenantId, UserId, CreatedAt, now + absoluteLifetime, method)
+        return new Session(newIdHash, Sid, TenantId, UserId, CreatedAt, now + absoluteLifetime, method, Device)
         {
             AuthTime = now,
             LastSeenAt = now,

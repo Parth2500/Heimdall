@@ -165,4 +165,16 @@ public class SessionTests
         Assert.Throws<DomainException>(() => session.Reauthenticate(TokenHash.Compute("session-id"), Absolute, Now));
         Assert.ThrowsAny<Exception>(() => session.Reauthenticate(TokenHash.Compute("new-session-id"), TimeSpan.Zero, Now));
     }
+
+    [Fact]
+    public void Device_stays_after_a_new_sign_in_and_has_a_limit()
+    {
+        Session Start(string? device) => Session.Start(
+            TokenHash.Compute("session-id"), "sid-for-tests-00000000", TenantId, Guid.CreateVersion7(), Absolute, Now, device: device);
+
+        Assert.Equal("Firefox on Linux", Start("Firefox on Linux").Reauthenticate(TokenHash.Compute("next"), Absolute, Now).Device);
+        Assert.Null(Start(null).Device);
+        Assert.Equal(64, Start(new string('a', 64)).Device!.Length);
+        Assert.Throws<DomainException>(() => Start(new string('a', 65)));
+    }
 }

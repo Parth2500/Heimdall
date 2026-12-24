@@ -113,6 +113,7 @@ internal static partial class SessionEndpoints
             .Produces<ErrorBody>(StatusCodes.Status415UnsupportedMediaType);
         MapRegistration(group);
         MapPasskeys(group);
+        MapSessions(group);
     }
 
     /// <summary>Issues the antiforgery tokens. The page calls it before the login form.</summary>

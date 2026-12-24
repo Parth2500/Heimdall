@@ -99,6 +99,16 @@ public sealed class AccessibilityTests(BrowserHost host) : BrowserTest(host)
         await CheckAsync(page, Button(page, "Remove access for Heimdall demo SPA"), "apps with access");
         await Button(page, "Remove access for Heimdall demo SPA").ClickAsync();
 
+        // A second device, so that the page has every part.
+        await using (var other = await NewContextAsync(theme))
+        {
+            await SignInAsync(await other.NewPageAsync());
+            await page.GotoAsync(BrowserHost.Issuer + "/account/sessions");
+            await CheckAsync(page, Button(page, "Sign out of all other sessions"), "devices and sessions");
+            await Button(page, "Sign out of all other sessions").ClickAsync();
+            await CheckAsync(page, page.GetByText(Host.Email + " is signed out of all other sessions."), "devices and sessions, after a sign-out");
+        }
+
         await page.GotoAsync(BrowserHost.Issuer + "/account/logout");
         await CheckAsync(page, Heading(page, "Sign out of Heimdall?"), "sign out, one account");
 

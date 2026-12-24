@@ -34,6 +34,20 @@ internal sealed class InMemorySessionStore : ISessionStore
         return Task.FromResult<IReadOnlyList<(Session Session, User User)>>(found.ToList());
     }
 
+    public List<AppSignIn> AppSignIns { get; } = [];
+
+    /// <summary>The conditions of the query in <c>EfSessionStore</c>.</summary>
+    public Task<IReadOnlyList<Session>> ListOfUsersAsync(Guid tenantId, IReadOnlyCollection<Guid> userIds, DateTimeOffset now, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Session>>(
+        [
+            .. Sessions
+                .Where(s => s.TenantId == tenantId && userIds.Contains(s.UserId) && s.RevokedAt is null && s.AbsoluteExpiresAt > now)
+                .OrderByDescending(s => s.LastSeenAt),
+        ]);
+
+    public Task<IReadOnlyList<AppSignIn>> ListAppSignInsAsync(Guid tenantId, IReadOnlyCollection<Guid> userIds, DateTimeOffset now, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<AppSignIn>>([.. AppSignIns.Where(a => userIds.Contains(a.UserId))]);
+
     /// <summary>When true, the next replace finds the session revoked, as after a concurrent sign-out.</summary>
     public bool LoseNextReplace { get; set; }
 
