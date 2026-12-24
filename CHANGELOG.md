@@ -10,6 +10,7 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 - Added: admin commands for operators (#186, D92 to D95): `create-tenant`, `register-client`, `rotate-secret`, `disable-user`, and `enable-user`. Each one writes an audit event in the same transaction. See the [operations runbook](docs/operations.md#admin-commands).
 - Changed: an unknown command name stops the program with exit code 2. Before, it started a server.
+- Fixed (browser library): a renewal in progress can no longer bring back a session after `clearSession()` or `logout()`, or replace the user of a new sign-in (#182). `logout()` now drops the tokens in memory before it sends its requests.
 
 #### 2026-12-17
 
