@@ -185,7 +185,7 @@ builder.Services.AddOptions<BreachCheckOptions>()
     .Bind(builder.Configuration.GetSection(BreachCheckOptions.SectionName))
     .Validate(options => options.Validate().Count == 0, "Invalid settings in " + BreachCheckOptions.SectionName + ".")
     .ValidateOnStart();
-if (builder.Configuration.GetValue($"{BreachCheckOptions.SectionName}:Enabled", true))
+if (builder.Configuration.GetValue($"{BreachCheckOptions.SectionName}:Enabled", new BreachCheckOptions().Enabled))
 {
     builder.Services.AddHttpClient<IBreachedPasswordCheck, HibpBreachedPasswordCheck>(client => client.DefaultRequestHeaders.UserAgent.ParseAdd("Heimdall"));
 }

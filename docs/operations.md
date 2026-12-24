@@ -86,7 +86,7 @@ Use this procedure only when a private key is stolen or exposed.
 3. The key leaves the JWKS at once. Tokens that the key signed stop working at Heimdall. Resource servers refuse them when their JWKS cache expires (10 minutes by default).
 4. Heimdall activates a ready next key, or it creates a new key. Token issuance stops until the new key is active, at most one publish wait.
 5. Another server can sign with the removed key for one server cache lifetime (1 minute by default). Restart all servers if you cannot accept this gap.
-   A server that cannot read the database does not sign, but its JWKS can show the removed key for up to `LastGoodLimit` (1 hour by default, D95). Stop that server.
+   A server that cannot read the database does not sign, but its JWKS can show the removed key for up to `LastGoodLimit` (1 hour by default, D96). Stop that server.
 6. Find out how the key was exposed before you close the incident.
 
 ## Background jobs
@@ -105,7 +105,7 @@ Every server runs the four jobs. They are safe to run on many servers at the sam
 ## Health, telemetry, and proxies
 
 - `/health/live` answers when the process runs. `/health/ready` answers when the database answers. The body is one word, `Healthy` or `Unhealthy`.
-- During a database outage, tokens are not issued, but the JWKS and discovery still answer (D95). `/health/ready` is `Unhealthy` then. If the load balancer sends no traffic to a server that is not ready, resource servers cannot reach the JWKS. Put a CDN in front, or send `/.well-known/` to servers that are only live.
+- During a database outage, tokens are not issued, but the JWKS and discovery still answer (D96). `/health/ready` is `Unhealthy` then. If the load balancer sends no traffic to a server that is not ready, resource servers cannot reach the JWKS. Put a CDN in front, or send `/.well-known/` to servers that are only live.
 - Set `Heimdall:Health:Port` to a management port. The probes then answer only on that port. Do not publish that port to the internet.
 - Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send OpenTelemetry traces and metrics to a collector. Without it, Heimdall sends nothing. Heimdall's meter is `Heimdall`. Watch `heimdall.security.alerts`: each alert is a code reuse or a refresh token reuse. A person must look at each one.
 - Behind a proxy, list it in `Heimdall:ForwardedHeaders`. Without that, every request seems to come from the proxy, and the rate limits for each IP block everyone together. Heimdall never reads `X-Forwarded-Host`.
@@ -133,7 +133,7 @@ All durations use the .NET format `d.hh:mm:ss`, for example `00:10:00` for 10 mi
 |---|---|---|
 | `JwksCacheLifetime` | 10 minutes | The `max-age` of the JWKS. |
 | `ServerCacheLifetime` | 1 minute | How long one server keeps a tenant's keys in memory. |
-| `LastGoodLimit` | 1 hour | How long the JWKS and discovery keep the last good keys and tenants when the database does not answer (D95). The limit is 1 day. Zero turns it off. |
+| `LastGoodLimit` | 1 hour | How long the JWKS and discovery keep the last good keys and tenants when the database does not answer (D96). The limit is 1 day. Zero turns it off. |
 | `ActivationCheckInterval` | 30 seconds | How often the key job runs. |
 | `RotationInterval` | 90 days | How long a key signs before the next key replaces it. |
 | `ClockSkew` | 5 minutes | The extra time that a retired key stays in the JWKS after its last token. |

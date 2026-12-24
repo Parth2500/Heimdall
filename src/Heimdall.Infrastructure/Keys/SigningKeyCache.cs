@@ -17,7 +17,7 @@ namespace Heimdall.Infrastructure.Keys;
 /// A key change on this server invalidates the entry at once. A key change on another server reaches this server
 /// when the entry expires. <see cref="SigningKeyOptions.PublishWait"/> includes this delay.
 /// When the entry expires and the database does not answer, signing and token checks fail. Only the JWKS keeps the last
-/// good keys, up to <see cref="SigningKeyOptions.LastGoodLimit"/> (D95).
+/// good keys, up to <see cref="SigningKeyOptions.LastGoodLimit"/> (D96).
 /// </remarks>
 internal sealed partial class SigningKeyCache : ISigningKeyCache
 {

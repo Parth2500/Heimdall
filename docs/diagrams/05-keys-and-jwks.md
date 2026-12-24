@@ -77,7 +77,7 @@ flowchart LR
 
 The app server never reads the database for each JWKS request. The response has `Cache-Control: public, max-age=...` and an `ETag`. A request with a matching `If-None-Match` gets `304 Not Modified`.
 
-When the entry expires and the database does not answer, the JWKS keeps the last good keys for at most 1 hour (D95). The signer never uses them, so token issuance fails.
+When the entry expires and the database does not answer, the JWKS keeps the last good keys for at most 1 hour (D96). The signer never uses them, so token issuance fails.
 
 A new key waits the JWKS cache lifetime plus the server key cache lifetime before it signs. A lagging server can serve the old JWKS for one server cache lifetime, and a resource server can then cache that JWKS for one JWKS cache lifetime.
 

@@ -14,7 +14,7 @@ public interface ITenantDirectory
 
     /// <summary>
     /// Same as <see cref="FindByHostAsync"/>, but when the tenants do not load, it uses the last good ones, up to
-    /// <see cref="Keys.SigningKeyOptions.LastGoodLimit"/> (D95). Only discovery and the JWKS use it.
+    /// <see cref="Keys.SigningKeyOptions.LastGoodLimit"/> (D96). Only discovery and the JWKS use it.
     /// </summary>
     ValueTask<Tenant?> FindByHostOrLastGoodAsync(string host, CancellationToken cancellationToken);
 

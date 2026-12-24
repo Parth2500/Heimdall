@@ -3,7 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace Heimdall.UnitTests.Infrastructure;
 
-/// <summary>The in-memory cache of tenants, clients, and signing keys, when a load fails or does not end (D95).</summary>
+/// <summary>The in-memory cache of tenants, clients, and signing keys, when a load fails or does not end (D96).</summary>
 public sealed class ExpiringCacheTests
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(1);

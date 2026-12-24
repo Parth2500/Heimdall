@@ -46,7 +46,7 @@ public interface ISigningKeyCache
 
     /// <summary>
     /// Same as <see cref="GetPublishedKeysAsync"/>, but when the keys do not load, it returns the last good ones, up to
-    /// <see cref="SigningKeyOptions.LastGoodLimit"/> (D95). Only the JWKS uses it. Heimdall's own token checks do not.
+    /// <see cref="SigningKeyOptions.LastGoodLimit"/> (D96). Only the JWKS uses it. Heimdall's own token checks do not.
     /// </summary>
     ValueTask<IReadOnlyList<RsaPublicJwk>> GetPublishedKeysOrLastGoodAsync(Guid tenantId, CancellationToken cancellationToken);
 

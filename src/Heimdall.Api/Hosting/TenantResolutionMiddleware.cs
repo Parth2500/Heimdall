@@ -78,7 +78,7 @@ internal sealed partial class TenantResolutionMiddleware
 }
 
 /// <summary>
-/// Marks an endpoint that still answers during a database outage, with the last good tenants (D95). Every other endpoint
+/// Marks an endpoint that still answers during a database outage, with the last good tenants (D96). Every other endpoint
 /// fails. Use it only for public data that changes nothing.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]

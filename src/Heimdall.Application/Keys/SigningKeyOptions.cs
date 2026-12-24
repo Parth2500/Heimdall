@@ -16,7 +16,7 @@ public sealed class SigningKeyOptions
 
     /// <summary>
     /// When the database does not answer, the JWKS and discovery keep the last good keys and tenants until they are this
-    /// old (D95). So a key that <c>remove-key</c> took out stays in the JWKS of a server without a database for at most
+    /// old (D96). So a key that <c>remove-key</c> took out stays in the JWKS of a server without a database for at most
     /// this time. Zero turns it off.
     /// </summary>
     public TimeSpan LastGoodLimit { get; set; } = TimeSpan.FromHours(1);

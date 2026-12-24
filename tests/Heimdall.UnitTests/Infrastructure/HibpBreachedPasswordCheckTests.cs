@@ -120,6 +120,13 @@ public class HibpBreachedPasswordCheckTests
     }
 
     [Fact]
+    public void The_check_is_on_unless_the_operator_turns_it_off()
+    {
+        // Program reads this value to choose the check, so a deployment that sets nothing has the check (D67).
+        Assert.True(new BreachCheckOptions().Enabled);
+    }
+
+    [Fact]
     public void The_options_need_an_https_address_with_a_slash()
     {
         Assert.Empty(new BreachCheckOptions().Validate());

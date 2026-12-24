@@ -77,7 +77,7 @@ internal static class WellKnownEndpoints
 
     /// <summary>
     /// The tenant's published keys: pending, active, and retired before removal. Each entry has only public members
-    /// (<see cref="RsaPublicJwk"/>). During a database outage it keeps the last good keys (D95), so resource servers can
+    /// (<see cref="RsaPublicJwk"/>). During a database outage it keeps the last good keys (D96), so resource servers can
     /// still check the tokens that they receive.
     /// </summary>
     public static async Task JwksAsync(HttpContext context, ISigningKeyCache keys, SigningKeyOptions keyOptions)
