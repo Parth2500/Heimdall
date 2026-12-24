@@ -1,5 +1,4 @@
 using System.Buffers.Text;
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -22,12 +21,8 @@ internal sealed class DpopCheck(TimeProvider time)
     private const long WindowSeconds = 60;
     private static readonly string[] PrivateMembers = ["d", "p", "q", "dp", "dq", "qi", "oth", "k"];
 
-    // shortcut: the used proofs are in the memory of one server. An API on more servers needs a shared store.
-    private readonly ConcurrentDictionary<string, long> _used = new();
-    private long _nextPurge;
-
-    /// <summary>The number of proofs in memory, for the tests.</summary>
-    internal int UsedProofs => _used.Count;
+    // A proof with an iat 60 seconds ahead works for up to 121 seconds. The rest covers servers whose clocks differ.
+    private static readonly TimeSpan ProofLifetime = TimeSpan.FromSeconds(3 * WindowSeconds);
 
     /// <summary>
     /// Returns why the request cannot use the token, or null when it can.
@@ -35,7 +30,9 @@ internal sealed class DpopCheck(TimeProvider time)
     /// <param name="request">The request that carries the token.</param>
     /// <param name="token">The access token, after its signature and claims passed.</param>
     /// <param name="confirmation">The <c>cnf</c> claim as JSON, or null for a token with no key.</param>
-    public string? Refusal(HttpRequest request, string token, string? confirmation)
+    /// <param name="store">Gets the store of the used proofs. A failure here is a failure of the store.</param>
+    /// <exception cref="DpopReplayStoreException">The store failed, so nobody knows whether the proof is new.</exception>
+    public async Task<string?> RefusalAsync(HttpRequest request, string token, string? confirmation, Func<IDpopReplayStore> store)
     {
         var authorization = request.Headers.Authorization.ToString();
         var dpop = authorization.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase);
@@ -50,17 +47,35 @@ internal sealed class DpopCheck(TimeProvider time)
         }
 
         var proofs = request.Headers["DPoP"];
-        return proofs.Count == 1 && Accepts(request, proofs[0]!, token, confirmation) ? null : "The DPoP proof is not valid.";
+        var proofId = proofs.Count == 1 ? ProofId(request, proofs[0]!, token, confirmation) : null;
+
+        // Last, so that only a proof that passed everything takes a place.
+        return proofId is not null && await IsNewAsync(store, proofId, request.HttpContext.RequestAborted).ConfigureAwait(false)
+            ? null
+            : "The DPoP proof is not valid.";
     }
 
-    private bool Accepts(HttpRequest request, string proof, string token, string confirmation)
+    private static async Task<bool> IsNewAsync(Func<IDpopReplayStore> store, string proofId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await store().TryUseAsync(proofId, ProofLifetime, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            throw new DpopReplayStoreException(e);
+        }
+    }
+
+    /// <summary>The ID of the proof for the store when every other check passes, or null.</summary>
+    private string? ProofId(HttpRequest request, string proof, string token, string confirmation)
     {
         try
         {
             var parts = proof.Split('.');
             if (proof.Length > MaxProofLength || parts.Length != 3)
             {
-                return false;
+                return null;
             }
 
             using var header = JsonDocument.Parse(Base64Url.DecodeFromChars(parts[0]));
@@ -73,7 +88,7 @@ internal sealed class DpopCheck(TimeProvider time)
                 || !h.TryGetProperty("jwk", out var jwk)
                 || PrivateMembers.Any(member => jwk.TryGetProperty(member, out _)))
             {
-                return false;
+                return null;
             }
 
             var data = Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]);
@@ -81,7 +96,7 @@ internal sealed class DpopCheck(TimeProvider time)
             using var cnf = JsonDocument.Parse(confirmation);
             if (thumbprint is null || thumbprint != Text(cnf.RootElement, "jkt"))
             {
-                return false;
+                return null;
             }
 
             var now = time.GetUtcNow().ToUnixTimeSeconds();
@@ -92,16 +107,14 @@ internal sealed class DpopCheck(TimeProvider time)
                 || !p.TryGetProperty("iat", out var iat) || !(Math.Abs(now - iat.GetDouble()) <= WindowSeconds)
                 || Text(p, "ath") != Hash(token))
             {
-                return false;
+                return null;
             }
 
-            // Last, so that only a proof that passed everything takes a place.
-            Purge(now);
-            return _used.TryAdd(Hash(thumbprint + " " + jti), now + (2 * WindowSeconds));
+            return Hash(thumbprint + " " + jti);
         }
         catch (Exception e) when (e is FormatException or JsonException or CryptographicException or InvalidOperationException or ArgumentException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -148,20 +161,6 @@ internal sealed class DpopCheck(TimeProvider time)
         return proof.GetComponents(Parts, UriFormat.UriEscaped) == actual.GetComponents(Parts, UriFormat.UriEscaped);
     }
 
-    private void Purge(long now)
-    {
-        if (now < Interlocked.Read(ref _nextPurge))
-        {
-            return;
-        }
-
-        Interlocked.Exchange(ref _nextPurge, now + WindowSeconds);
-        foreach (var entry in _used.Where(entry => entry.Value < now))
-        {
-            _used.TryRemove(entry);
-        }
-    }
-
     private static string Hash(string value) => Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private static string? Text(JsonElement element, string name) =>
@@ -169,3 +168,6 @@ internal sealed class DpopCheck(TimeProvider time)
             ? value.GetString()
             : null;
 }
+
+/// <summary>Carries the failure of an <see cref="IDpopReplayStore"/> out of the token handler.</summary>
+internal sealed class DpopReplayStoreException(Exception inner) : Exception("The DPoP replay store failed.", inner);
