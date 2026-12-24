@@ -115,7 +115,8 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
         });
 
     /// <summary>
-    /// Adds a public browser client (a SPA): authorization code with PKCE and refresh tokens, no secret.
+    /// Adds a browser client: authorization code with PKCE and refresh tokens. It is public (a SPA) without a secret, and
+    /// confidential (a server app) with one.
     /// </summary>
     public async Task<Client> AddWebClientAsync(
         TestTenant tenant,
@@ -125,6 +126,7 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
         bool requireDpop = false,
         string[]? postLogoutRedirectUris = null,
         string? backchannelLogoutUri = null,
+        string? secret = null,
         params string[] redirectUris)
     {
         var client = Client.Create(
@@ -132,7 +134,7 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
             tenant.Tenant.Id,
             clientId,
             "Web app",
-            ClientType.Public,
+            secret is null ? ClientType.Public : ClientType.Confidential,
             [GrantType.AuthorizationCode, GrantType.RefreshToken],
             ["openid", "profile", "email", "offline_access"],
             redirectUris.Length > 0 ? redirectUris : ["https://app.example.com/callback"],
@@ -148,6 +150,11 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
         scope.ServiceProvider.GetRequiredService<TenantScope>().Set(tenant.Tenant.Id);
         var db = scope.ServiceProvider.GetRequiredService<HeimdallDbContext>();
         db.Clients.Add(client);
+        if (secret is not null)
+        {
+            db.ClientSecrets.Add(TestData.Secret(client, secret));
+        }
+
         await db.SaveChangesAsync();
         return client;
     }

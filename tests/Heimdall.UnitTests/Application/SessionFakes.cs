@@ -83,6 +83,9 @@ internal sealed class InMemoryAuthorizationStore : IAuthorizationStore
     /// <summary>When true, the next save fails as if another caller removed the same request first.</summary>
     public bool LoseNextSave { get; set; }
 
+    /// <summary>When true, every save fails like that.</summary>
+    public bool LoseEverySave { get; set; }
+
     public void AddRequest(AuthorizationRequest request) => _added.Add(request);
 
     public Task<AuthorizationRequest?> FindRequestAsync(Guid tenantId, Guid requestId, CancellationToken cancellationToken) =>
@@ -111,7 +114,7 @@ internal sealed class InMemoryAuthorizationStore : IAuthorizationStore
 
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
-        var conflict = LoseNextSave || _removed.Any(r => !Requests.Contains(r));
+        var conflict = LoseNextSave || LoseEverySave || _removed.Any(r => !Requests.Contains(r));
         if (conflict)
         {
             LoseNextSave = false;

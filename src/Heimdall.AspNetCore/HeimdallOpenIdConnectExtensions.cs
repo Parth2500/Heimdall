@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 
@@ -19,7 +20,9 @@ public static class HeimdallOpenIdConnectExtensions
     /// <param name="clientId">The client ID of this app.</param>
     /// <param name="clientSecret">The secret of a confidential client, or null for a public client.</param>
     /// <param name="configure">
-    /// More settings. It cannot change the flow, PKCE, the response mode, or the ID token checks.
+    /// More settings. It cannot change the flow, PKCE, the response mode, or the ID token checks. Of
+    /// <c>TokenValidationParameters</c>, only the names of the claims and of the identity stay. With a client secret, set
+    /// <c>BackchannelHttpHandler</c> and not <c>Backchannel</c>.
     /// </param>
     public static AuthenticationBuilder AddHeimdallOpenIdConnect(
         this AuthenticationBuilder builder, string issuer, string clientId, string? clientSecret = null, Action<OpenIdConnectOptions>? configure = null)
@@ -45,11 +48,26 @@ public static class HeimdallOpenIdConnectExtensions
             // The handler drops "amr" by default. An app needs it to require a passkey.
             options.ClaimActions.Remove("amr");
             configure?.Invoke(options);
+            SendSecretInHeader(options);
         });
 
         // Runs after the caller's settings.
         builder.Services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options => Enforce(options, issuer, clientId));
         return builder;
+    }
+
+    /// <summary>The handler sends the secret in the form body, and Heimdall refuses that (D10).</summary>
+    private static void SendSecretInHeader(OpenIdConnectOptions options)
+    {
+        if (options.Backchannel is null)
+        {
+            options.BackchannelHttpHandler = new ClientSecretBasicHandler(options.BackchannelHttpHandler ?? new HttpClientHandler());
+        }
+        else if (!string.IsNullOrEmpty(options.ClientSecret))
+        {
+            throw new InvalidOperationException(
+                "Set BackchannelHttpHandler and not Backchannel. The package cannot move the client secret to the Authorization header of a finished HttpClient.");
+        }
     }
 
     private static void Enforce(OpenIdConnectOptions options, string issuer, string clientId)
@@ -58,20 +76,19 @@ public static class HeimdallOpenIdConnectExtensions
         options.ResponseMode = OpenIdConnectResponseMode.Query; // Heimdall returns the code in the query only.
         options.UsePkce = true;
         options.MapInboundClaims = false;
+#pragma warning disable CS0618 // The old validator would bypass the handler below.
+        options.UseSecurityTokenValidator = false;
+#pragma warning restore CS0618
+        options.TokenHandler = new JsonWebTokenHandler { MapInboundClaims = false };
+        options.TokenValidationParameters = TokenChecks.For(options.TokenValidationParameters, issuer, clientId);
 
-        var checks = options.TokenValidationParameters;
-        checks.ValidateIssuer = true;
-        checks.ValidIssuer = issuer;
-        checks.ValidIssuers = null;
-        checks.ValidateAudience = true;
-        checks.ValidAudience = clientId;
-        checks.ValidAudiences = null;
-        checks.ValidateLifetime = true;
-        checks.RequireExpirationTime = true;
-        checks.RequireSignedTokens = true;
-        checks.ValidateIssuerSigningKey = true;
-        checks.ValidAlgorithms = [SecurityAlgorithms.RsaSha256];
-        options.ProtocolValidator.RequireNonce = true;
+        // A new validator, because a caller's validator can carry its own ID token check. The handler checks state itself.
+        options.ProtocolValidator = new OpenIdConnectProtocolValidator
+        {
+            RequireNonce = true,
+            RequireStateValidation = false,
+            NonceLifetime = options.ProtocolValidator.NonceLifetime,
+        };
 
         if (options.ConfigurationManager is BaseConfigurationManager manager)
         {

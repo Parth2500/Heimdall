@@ -241,6 +241,10 @@ builder.Services
 
 The redirect URI is `/signin-oidc` on your app, and the post-logout redirect URI is `/signout-callback-oidc`. Register both. To sign out, call `SignOutAsync` for both schemes.
 
+Pass `null` as the secret for a public client. For a confidential client, the package sends the secret in the `Authorization` header, to the PAR endpoint and to the token endpoint. To change the HTTP client, set `BackchannelHttpHandler`. With a secret, the package refuses a `Backchannel`, because it cannot add the header to a finished client.
+
+Your settings cannot change the ID token checks. The package builds new `TokenValidationParameters` and a new `ProtocolValidator` after your settings. It keeps only your claim names, the authentication type, `SaveSigninToken`, and `NonceLifetime`.
+
 The package does not receive back-channel logouts. Your cookie stays valid after a sign-out from another app, until it expires.
 
 ## Passkeys

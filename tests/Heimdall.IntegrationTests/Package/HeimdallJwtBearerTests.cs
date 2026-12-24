@@ -66,7 +66,8 @@ public sealed class HeimdallJwtBearerTests : IDisposable
         string type = "at+jwt",
         string algorithm = SecurityAlgorithms.RsaSha256,
         int expiresInMinutes = 5,
-        object? confirmation = null)
+        object? confirmation = null,
+        RSA? key = null)
     {
         var claims = new Dictionary<string, object> { ["sub"] = "user-1", ["scope"] = "openid invoices.read" };
         if (confirmation is not null)
@@ -83,7 +84,7 @@ public sealed class HeimdallJwtBearerTests : IDisposable
             Claims = claims,
             IssuedAt = now.AddMinutes(-30),
             Expires = now.AddMinutes(expiresInMinutes),
-            SigningCredentials = new SigningCredentials(new RsaSecurityKey(_rsa) { KeyId = "k1" }, algorithm),
+            SigningCredentials = new SigningCredentials(new RsaSecurityKey(key ?? _rsa) { KeyId = key is null ? "k1" : "k2" }, algorithm),
         });
     }
 
@@ -138,6 +139,108 @@ public sealed class HeimdallJwtBearerTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Contains("invalid_token", response.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A delegate or a key on <c>TokenValidationParameters</c> would replace a check, whatever its Validate flag says (#182, R1).</summary>
+    [Theory]
+    [InlineData("issuer")]
+    [InlineData("audience")]
+    [InlineData("audience with a slash")]
+    [InlineData("id token")]
+    [InlineData("algorithm")]
+    [InlineData("expired")]
+    [InlineData("signature validator")]
+    [InlineData("signing key")]
+    [InlineData("signing key resolver")]
+    [InlineData("subclass")]
+    public async Task A_bad_token_is_refused_even_when_the_caller_replaces_a_check(string fault)
+    {
+        using var thief = RSA.Create(2048);
+        var thiefKey = new RsaSecurityKey(thief) { KeyId = "k2" };
+        await using var api = await StartApiWithLocalKeyAsync(options =>
+        {
+            var checks = options.TokenValidationParameters;
+            switch (fault)
+            {
+                case "issuer":
+                    checks.IssuerValidator = (issuer, _, _) => issuer;
+                    break;
+                case "audience":
+                    checks.AudienceValidator = (_, _, _) => true;
+                    break;
+                case "id token":
+                    checks.TypeValidator = (type, _, _) => type;
+                    break;
+                case "algorithm":
+                    checks.AlgorithmValidator = (_, _, _, _) => true;
+                    break;
+                case "expired":
+                    checks.LifetimeValidator = (_, _, _, _) => true;
+                    break;
+                case "signature validator":
+                    checks.SignatureValidator = (token, _) => new JsonWebToken(token) { SigningKey = thiefKey };
+                    break;
+                case "signing key":
+                    checks.IssuerSigningKey = thiefKey;
+                    break;
+                case "signing key resolver":
+                    checks.IssuerSigningKeyResolver = (_, _, _, _) => [thiefKey];
+                    break;
+                case "subclass":
+                    options.TokenValidationParameters = new LooseParameters();
+                    break;
+            }
+        });
+        var token = fault switch
+        {
+            "issuer" => Token(issuer: "https://other.example.com"),
+            "audience" => Token(audience: "https://other-api.example.com"),
+            "audience with a slash" => Token(audience: Audience + "/"),
+            "id token" => Token(type: "JWT"),
+            "algorithm" => Token(algorithm: SecurityAlgorithms.RsaSha384),
+            "expired" => Token(expiresInMinutes: -6),
+            "subclass" => Token(audience: "https://other-api.example.com"),
+            _ => Token(key: thief),
+        };
+
+        using var response = await GetAsync(api, "/read", token);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Contains("invalid_token", response.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The handler clones the parameters for each request, so a subclass could change them after the package set them.</summary>
+    private sealed class LooseParameters : TokenValidationParameters
+    {
+        public override TokenValidationParameters Clone()
+        {
+            var clone = base.Clone();
+            clone.AudienceValidator = (_, _, _) => true;
+            return clone;
+        }
+    }
+
+    [Fact]
+    public async Task Metadata_of_another_issuer_does_not_widen_the_issuer_check()
+    {
+        const string Other = "https://other.example.com";
+        await using var api = await StartApiWithLocalKeyAsync(options => options.Configuration!.Issuer = Other);
+
+        using var other = await GetAsync(api, "/read", Token(issuer: Other));
+        using var own = await GetAsync(api, "/read", Token());
+
+        Assert.Equal(HttpStatusCode.Unauthorized, other.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_claim_names_of_the_caller_stay()
+    {
+        await using var api = await StartApiWithLocalKeyAsync(options => options.TokenValidationParameters.NameClaimType = "scope");
+
+        using var response = await GetAsync(api, "/read", Token());
+
+        Assert.Equal("openid invoices.read", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]
