@@ -73,4 +73,32 @@ internal sealed class InMemoryLogoutStore : ILogoutStore
         Queued.AddRange(queued);
         return Task.FromResult(new SessionEnd(true, revoked, queued.Select(q => q.ClientPk).ToList()));
     }
+
+    public Task<UserSessionsEnd> EndSessionsOfUserAsync(Guid tenantId, Guid userId, string? keepSid, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        Calls++;
+        var sessions = Sessions.Sessions.Where(s => s.TenantId == tenantId && s.UserId == userId && s.Sid != keepSid && s.RevokedAt is null).ToList();
+        sessions.ForEach(s => InMemoryTokenStore.Set(s, nameof(Session.RevokedAt), (DateTimeOffset?)now));
+
+        var families = Tokens.Families.Where(f => f.TenantId == tenantId && f.UserId == userId && (keepSid is null || f.Sid != keepSid)).ToList();
+        var revoked = families.Where(f => f.RevokedAt is null).ToList();
+        foreach (var family in revoked)
+        {
+            InMemoryTokenStore.Set(family, nameof(TokenFamily.RevokedAt), (DateTimeOffset?)now);
+            InMemoryTokenStore.Set(family, nameof(TokenFamily.RevocationReason), (FamilyRevocationReason?)FamilyRevocationReason.UserLogout);
+        }
+
+        var sids = sessions.Select(s => s.Sid).Concat(revoked.Select(f => f.Sid).OfType<string>()).ToHashSet();
+        var queued = families
+            .Where(f => f.Sid is not null && sids.Contains(f.Sid))
+            .Select(f => (f.TenantId, f.ClientPk, f.UserId, Sid: f.Sid!))
+            .Distinct()
+            .Where(f => Clients.Any(c => c.TenantId == f.TenantId && c.Id == f.ClientPk && c.BackchannelLogoutUri is not null))
+            .ToList();
+        Queued.AddRange(queued);
+        return Task.FromResult(new UserSessionsEnd(
+            [.. sessions.Select(s => new EndedSession(s.IdHash.ToArray(), s.Sid))],
+            [.. revoked.Select(f => new EndedFamily(f.Id, f.ClientPk, f.Sid))],
+            [.. queued.Select(q => q.Sid)]));
+    }
 }

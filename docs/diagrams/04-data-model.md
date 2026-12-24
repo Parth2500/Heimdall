@@ -108,6 +108,7 @@ erDiagram
         char22 sid UK
         uuid user_id FK
         text method
+        varchar device
         timestamptz absolute_expires_at
         timestamptz revoked_at
     }

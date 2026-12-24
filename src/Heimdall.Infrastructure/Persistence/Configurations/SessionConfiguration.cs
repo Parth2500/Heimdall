@@ -32,6 +32,9 @@ internal sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
 
         // D89. The database default keeps inserts of an older server valid during a rolling update.
         builder.Property(s => s.Method).HasConversion(new SnakeCaseEnumConverter<SignInMethod>()).HasMaxLength(16).HasDefaultValueSql("'password'");
+
+        // D98. Null for a session of an older server, and for a browser that Heimdall does not know.
+        builder.Property(s => s.Device).HasMaxLength(Session.MaxDeviceLength);
         builder.Property(s => s.AbsoluteExpiresAt);
         builder.Property(s => s.RevokedAt);
 

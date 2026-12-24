@@ -38,6 +38,30 @@ With several signed-in accounts, the confirm page lists them. The user ends one 
 
 A cross-site page can send the browser to `/oauth/v1/logout`, but it cannot get the ID token of this session. So it reaches only the confirm page (logout CSRF).
 
+## Devices and sessions (D98 to D101)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant H as Heimdall
+    participant DB as PostgreSQL
+
+    B->>H: GET /session/v1/sessions
+    H->>DB: Sessions of the cookie, then the live sessions and app sign-ins of their users
+    H->>B: The sessions of each signed-in account, on every device
+    alt One session
+        B->>H: POST /session/v1/sessions/end (JSON: sid, end_sid, antiforgery header, Origin)
+        H->>H: The session must belong to the user of sid in the browser's own list (D100)
+        H->>DB: The transaction of a sign-out (D33)
+    else All other sessions, or everywhere
+        B->>H: POST /session/v1/sessions/end-all (JSON: sid, keep_current, antiforgery header, Origin)
+        H->>DB: One transaction for every sign-in of the user, also those whose session is over (D99)
+    end
+    H->>DB: Audit events session.revoked and family.revoked
+    H->>B: 204
+```
+
 ## Back-channel delivery
 
 ```mermaid
@@ -72,6 +96,7 @@ sequenceDiagram
 flowchart LR
     S[Sign-out] --> T[(One transaction)]
     T --> A[sessions.revoked_at]
+    T --> C[Unredeemed codes of the sid<br/>deleted]
     T --> F[Every family with the sid<br/>revoked_reason = user_logout<br/>offline_access too]
     T --> Q[backchannel_logouts rows]
     F --> R[Refresh tokens: invalid_grant at once]

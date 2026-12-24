@@ -49,6 +49,8 @@ public sealed class LogoutService
 
     private const string ReasonRpInitiated = "rp_initiated";
     private const string ReasonUserConfirmed = "user_confirmed";
+    private const string ReasonUserSelected = "user_selected";
+    private const string ReasonUserEverywhere = "user_everywhere";
 
     private readonly IClientStore _clients;
     private readonly SessionService _sessions;
@@ -210,7 +212,48 @@ public sealed class LogoutService
         target is null ? LogoutSignedOut.Instance : new LogoutRedirect(target.PostLogoutRedirectUri, target.State);
 
     /// <summary>D33: one transaction ends the session, revokes its families, and queues the back-channel logouts.</summary>
-    private async Task EndAsync(RequestContext context, Session session, string reason, string? clientId, CancellationToken cancellationToken)
+    private Task EndAsync(RequestContext context, Session session, string reason, string? clientId, CancellationToken cancellationToken) =>
+        EndAsync(context, session, reason, clientId, askedBySid: null, cancellationToken);
+
+    /// <summary>The user ends one of their sessions from another one (D98).</summary>
+    /// <param name="askedBySid">The <c>sid</c> of the session that asked, for the audit log.</param>
+    internal Task EndFromAnotherAsync(RequestContext context, Session session, string askedBySid, CancellationToken cancellationToken) =>
+        EndAsync(context, session, ReasonUserSelected, clientId: null, askedBySid, cancellationToken);
+
+    /// <summary>The user signs out everywhere, or everywhere else (D99).</summary>
+    /// <param name="keepSid">The <c>sid</c> of the one sign-in that stays, or null.</param>
+    /// <param name="askedBySid">The <c>sid</c> of the session that asked, for the audit log.</param>
+    internal async Task EndEverywhereAsync(RequestContext context, Guid userId, string? keepSid, string askedBySid, CancellationToken cancellationToken)
+    {
+        var end = await _store.EndSessionsOfUserAsync(context.Tenant.Id, userId, keepSid, _time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        foreach (var session in end.Sessions)
+        {
+            await AuditSessionAsync(
+                context,
+                userId,
+                session.IdHash,
+                session.Sid,
+                ReasonUserEverywhere,
+                end.Families.Count(f => f.Sid == session.Sid),
+                end.QueuedSids.Count(sid => sid == session.Sid),
+                clientId: null,
+                askedBySid,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (var family in end.Families)
+        {
+            await AuditFamilyAsync(context, userId, family.ClientPk, family.FamilyId, family.Sid, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task EndAsync(
+        RequestContext context,
+        Session session,
+        string reason,
+        string? clientId,
+        string? askedBySid,
+        CancellationToken cancellationToken)
     {
         var now = _time.GetUtcNow();
         var end = await _store.EndSessionAsync(context.Tenant.Id, session.IdHash, session.Sid, now, cancellationToken).ConfigureAwait(false);
@@ -220,18 +263,53 @@ public sealed class LogoutService
             return;
         }
 
+        await AuditSessionAsync(
+            context,
+            session.UserId,
+            session.IdHash.ToArray(),
+            session.Sid,
+            reason,
+            end.Families.Count,
+            end.QueuedClients.Count,
+            clientId,
+            askedBySid,
+            cancellationToken).ConfigureAwait(false);
+        foreach (var family in end.Families)
+        {
+            await AuditFamilyAsync(context, family.UserId, family.ClientPk, family.FamilyId, session.Sid, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private Task AuditSessionAsync(
+        RequestContext context,
+        Guid userId,
+        byte[] idHash,
+        string sid,
+        string reason,
+        int families,
+        int queued,
+        string? clientId,
+        string? askedBySid,
+        CancellationToken cancellationToken)
+    {
         var data = new Dictionary<string, string>
         {
             // The hash, never the cookie value (as at sign-in). The sid links the event to the client's logout.
-            ["session_hash"] = Convert.ToHexStringLower(session.IdHash.AsSpan()),
-            ["sid"] = session.Sid,
+            ["session_hash"] = Convert.ToHexStringLower(idHash),
+            ["sid"] = sid,
             ["reason"] = reason,
-            ["families_revoked"] = end.Families.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["backchannel_queued"] = end.QueuedClients.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["families_revoked"] = families.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["backchannel_queued"] = queued.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
         if (clientId is not null)
         {
             data["client_id"] = clientId;
+        }
+
+        if (askedBySid is not null)
+        {
+            // A thief with a stolen cookie can end the sessions of the owner. This names the session that did it.
+            data["asked_by_sid"] = askedBySid;
         }
 
         if (context.UserAgent is { } userAgent)
@@ -239,18 +317,18 @@ public sealed class LogoutService
             data["user_agent"] = userAgent;
         }
 
-        await WriteAuditAsync(context, AuditEventTypes.SessionRevoked, session.UserId, null, null, data, cancellationToken).ConfigureAwait(false);
-        foreach (var family in end.Families)
+        return WriteAuditAsync(context, AuditEventTypes.SessionRevoked, userId, null, null, data, cancellationToken);
+    }
+
+    private Task AuditFamilyAsync(RequestContext context, Guid userId, Guid clientPk, Guid familyId, string? sid, CancellationToken cancellationToken)
+    {
+        var data = new Dictionary<string, string> { ["reason"] = "user_logout" };
+        if (sid is not null)
         {
-            await WriteAuditAsync(
-                context,
-                AuditEventTypes.FamilyRevoked,
-                family.UserId,
-                family.ClientPk,
-                family.FamilyId,
-                new Dictionary<string, string> { ["reason"] = "user_logout", ["sid"] = session.Sid },
-                cancellationToken).ConfigureAwait(false);
+            data["sid"] = sid;
         }
+
+        return WriteAuditAsync(context, AuditEventTypes.FamilyRevoked, userId, clientPk, familyId, data, cancellationToken);
     }
 
     private Task WriteAuditAsync(

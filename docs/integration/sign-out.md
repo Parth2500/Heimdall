@@ -54,6 +54,10 @@ Why the confirmation: another site can send a browser to this endpoint. Without 
 - Every refresh token family of that session, for every app, also with `offline_access`. A refresh then gets `invalid_grant`. This is stricter than Back-Channel Logout 1.0, section 2.7, which keeps `offline_access` tokens.
 - Access tokens stay valid until `exp` (5 minutes by default) for a resource server that checks them offline. Heimdall cannot recall a JWT. Heimdall's `/userinfo` refuses them at once. A resource server that uses introspection sees the sign-out at once (see [Validate access tokens](validate-access-tokens.md#revocation-and-logout)).
 
+- Every authorization code of that session that your app did not redeem yet. The token request then gets `invalid_grant`.
+
+A user can also end a session from another device, at `/account/sessions` of your issuer. The same things end. "Sign out everywhere" there also ends the refresh tokens of older sign-ins. Your app sees `invalid_grant` at the next refresh, or a back-channel logout. You can link to that page.
+
 ## Step 3 (optional): Revoke the refresh token first
 
 If your app has a refresh token, you can revoke it at `/revoke` before step 2. This ends your family even when the user does not confirm the sign-out at Heimdall.
