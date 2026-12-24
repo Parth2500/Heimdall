@@ -6,6 +6,13 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-24
+
+- Fixed: `Heimdall.AspNetCore` with a client secret failed to sign in with `invalid_request`. The package now sends the secret in the `Authorization` header, to the PAR endpoint and to the token endpoint.
+- Security: the settings of an app can no longer replace the token checks of `Heimdall.AspNetCore` (#182). Before, a validator delegate or a signing key on `TokenValidationParameters` replaced a check. An outside caller could not do this.
+- Changed: `Heimdall.AspNetCore` compares the audience exactly. Before, it also accepted the audience with a slash at the end. It accepts only the configured issuer, also when the metadata names another one.
+- Fixed (documents): the ASP.NET Core recipe failed at the PAR endpoint, because it sent the client secret in the form body there.
+
 #### 2026-12-17
 
 - Fixed (documents): `email_verified` is `true` for a user who entered the sign-up code. Two client pages said that it is always `false`.
