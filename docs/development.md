@@ -20,6 +20,16 @@ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
 export TESTCONTAINERS_RYUK_DISABLED=true   # Ryuk often fails under rootless Podman
 ```
 
+### Failure-injection tests
+
+`FailureInjectionTests` checks what Heimdall does when a part fails in the middle of a request. The rule is: fail closed, and leave nothing half done.
+
+- `ToxiproxyFixture` starts Toxiproxy between the server and PostgreSQL. It can cut the connection, or lose the answers of PostgreSQL.
+- `DatabaseFault` runs an action just before a chosen SQL statement or a `COMMIT`. A new test names the statement and does not depend on timing.
+- The assertions read PostgreSQL directly, not through the proxy.
+
+When you add a statement to one of these transactions, add it to the test of that transaction.
+
 ### Property tests
 
 The tests in `tests/Heimdall.UnitTests/Properties` use CsCheck. Each test states a rule for every input, and CsCheck tries thousands of generated inputs against it. The parsers of client input must refuse bad input without an exception.
