@@ -26,6 +26,9 @@ internal sealed class DpopCheck(TimeProvider time)
     private readonly ConcurrentDictionary<string, long> _used = new();
     private long _nextPurge;
 
+    /// <summary>The number of proofs in memory, for the tests.</summary>
+    internal int UsedProofs => _used.Count;
+
     /// <summary>
     /// Returns why the request cannot use the token, or null when it can.
     /// </summary>

@@ -59,6 +59,9 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
     /// <summary>A clock that replaces <see cref="Time"/>. A browser has its own clock, so a browser test uses the real one.</summary>
     public TimeProvider? Clock { get; init; }
 
+    /// <summary>Stops the database at a chosen statement. Only <see cref="FailureInjectionTests"/> sets it.</summary>
+    public DatabaseFault? DatabaseFault { get; init; }
+
     public SigningKeyOptions KeyOptions => Services.GetRequiredService<SigningKeyOptions>();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -104,6 +107,11 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
             services.AddDevelopmentKeyFile(_postgres.KeyFilePath);
             services.Configure<IssuerOptions>(options => options.Port = IssuerPort);
 
+            if (DatabaseFault is { } fault)
+            {
+                services.ConfigureDbContext<HeimdallDbContext>(options => options.AddInterceptors(fault));
+            }
+
             // The tests never call the real breached-password API (D67). A test sets the answer.
             services.RemoveAll<IBreachedPasswordCheck>();
             services.AddSingleton(BreachCheck);
@@ -123,7 +131,8 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
         });
 
     /// <summary>
-    /// Adds a public browser client (a SPA): authorization code with PKCE and refresh tokens, no secret.
+    /// Adds a browser client: authorization code with PKCE and refresh tokens. It is public (a SPA) without a secret, and
+    /// confidential (a server app) with one.
     /// </summary>
     public async Task<Client> AddWebClientAsync(
         TestTenant tenant,
@@ -133,6 +142,7 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
         bool requireDpop = false,
         string[]? postLogoutRedirectUris = null,
         string? backchannelLogoutUri = null,
+        string? secret = null,
         params string[] redirectUris)
     {
         var client = Client.Create(
@@ -140,7 +150,7 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
             tenant.Tenant.Id,
             clientId,
             "Web app",
-            ClientType.Public,
+            secret is null ? ClientType.Public : ClientType.Confidential,
             [GrantType.AuthorizationCode, GrantType.RefreshToken],
             ["openid", "profile", "email", "offline_access"],
             redirectUris.Length > 0 ? redirectUris : ["https://app.example.com/callback"],
@@ -156,6 +166,11 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
         scope.ServiceProvider.GetRequiredService<TenantScope>().Set(tenant.Tenant.Id);
         var db = scope.ServiceProvider.GetRequiredService<HeimdallDbContext>();
         db.Clients.Add(client);
+        if (secret is not null)
+        {
+            db.ClientSecrets.Add(TestData.Secret(client, secret));
+        }
+
         await db.SaveChangesAsync();
         return client;
     }

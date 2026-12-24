@@ -1,6 +1,6 @@
 # Heimdall Domain Model
 
-This document lists the rules that the Domain layer (`src/Heimdall.Domain`) enforces. Each rule refers to a decision in `docs/threat-model.md` (D1 to D91) or a table in `docs/schema-design.md`.
+This document lists the rules that the Domain layer (`src/Heimdall.Domain`) enforces. Each rule refers to a decision in `docs/threat-model.md` (D1 to D96) or a table in `docs/schema-design.md`.
 
 The Domain layer has no dependencies. It has no EF Core types. Each entity is created by a factory method that checks its rules. A broken rule throws `DomainException`.
 

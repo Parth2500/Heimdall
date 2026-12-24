@@ -180,6 +180,18 @@ public class SigningKeyServiceTests
     }
 
     [Fact]
+    public void Last_good_limit_is_from_zero_to_one_day()
+    {
+        Assert.Empty(new SigningKeyOptions { LastGoodLimit = TimeSpan.Zero }.Validate());
+        Assert.Empty(new SigningKeyOptions { LastGoodLimit = TimeSpan.FromDays(1) }.Validate());
+        foreach (var limit in new[] { TimeSpan.FromTicks(-1), TimeSpan.FromDays(1) + TimeSpan.FromTicks(1) })
+        {
+            var error = Assert.Single(new SigningKeyOptions { LastGoodLimit = limit }.Validate());
+            Assert.StartsWith(nameof(SigningKeyOptions.LastGoodLimit) + ": the value", error, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void Zero_clock_skew_is_allowed()
     {
         Assert.Empty(new SigningKeyOptions { ClockSkew = TimeSpan.Zero }.Validate());

@@ -1,5 +1,8 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Heimdall.AspNetCore;
 using Heimdall.IntegrationTests.Api;
 using Microsoft.AspNetCore.Authentication;
@@ -10,9 +13,13 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Heimdall.IntegrationTests.Interop;
 
@@ -29,6 +36,9 @@ public sealed class AspNetCoreOidcInteropTests
     private const string Password = "correct horse battery staple";
     private const string RelyingParty = "https://rp.example.com";
 
+    // Every one of these characters breaks a Basic header that is not form-urlencoded first (RFC 6749, section 2.3.1).
+    private const string ClientSecret = "s3cret:with+every%kind&of=char/åß";
+
     private readonly PostgresFixture _postgres;
 
     public AspNetCoreOidcInteropTests(PostgresFixture postgres)
@@ -37,7 +47,7 @@ public sealed class AspNetCoreOidcInteropTests
     }
 
     /// <summary>A minimal app with the cookie scheme and the OpenID Connect handler, wired to Heimdall's test server.</summary>
-    private static async Task<WebApplication> StartRelyingPartyAsync(HeimdallApiFactory heimdall, TestTenant tenant, PushedAuthorizationBehavior par, bool package)
+    private static async Task<WebApplication> StartRelyingPartyAsync(HeimdallApiFactory heimdall, TestTenant tenant, PushedAuthorizationBehavior par, bool package, string? secret)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
@@ -54,12 +64,12 @@ public sealed class AspNetCoreOidcInteropTests
         {
             options.PushedAuthorizationBehavior = par;
             options.Scope.Add("offline_access");
-            options.Backchannel = new HttpClient(heimdall.Server.CreateHandler());
+            options.BackchannelHttpHandler = heimdall.Server.CreateHandler();
         }
 
         if (package)
         {
-            authentication.AddHeimdallOpenIdConnect(tenant.Issuer, "web-app", clientSecret: null, Common);
+            authentication.AddHeimdallOpenIdConnect(tenant.Issuer, "web-app", secret, Common);
         }
         else
         {
@@ -77,6 +87,11 @@ public sealed class AspNetCoreOidcInteropTests
                 options.SaveTokens = true;
                 options.MapInboundClaims = false;
                 Common(options);
+                if (secret is not null)
+                {
+                    options.ClientSecret = secret;
+                    options.BackchannelHttpHandler = new HeimdallBasicAuthHandler { InnerHandler = options.BackchannelHttpHandler! };
+                }
             });
         }
 
@@ -116,13 +131,14 @@ public sealed class AspNetCoreOidcInteropTests
         }
     }
 
-    private async Task<Setup> SetUpAsync(PushedAuthorizationBehavior par = PushedAuthorizationBehavior.UseIfAvailable, bool package = false)
+    private async Task<Setup> SetUpAsync(PushedAuthorizationBehavior par = PushedAuthorizationBehavior.UseIfAvailable, bool package = false, string? secret = null)
     {
         var heimdall = new HeimdallApiFactory(_postgres);
         var tenant = await heimdall.AddTenantAsync();
         await heimdall.AddWebClientAsync(
             tenant,
             postLogoutRedirectUris: [RelyingParty + "/signout-callback-oidc"],
+            secret: secret,
             redirectUris: [RelyingParty + "/signin-oidc"]);
         await heimdall.AddUserAsync(tenant, Email, Password);
         var browser = new BrowserSession(heimdall, tenant.Host);
@@ -131,7 +147,7 @@ public sealed class AspNetCoreOidcInteropTests
             Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         }
 
-        var rp = await StartRelyingPartyAsync(heimdall, tenant, par, package);
+        var rp = await StartRelyingPartyAsync(heimdall, tenant, par, package, secret);
 
         // The relying party keeps its own cookies, as a browser keeps them for its origin.
         var rpClient = new HttpClient(new CookieContainerHandler { InnerHandler = rp.GetTestServer().CreateHandler() }) { BaseAddress = new Uri(RelyingParty) };
@@ -173,13 +189,17 @@ public sealed class AspNetCoreOidcInteropTests
     }
 
     [DockerTheory]
-    [InlineData(PushedAuthorizationBehavior.UseIfAvailable, false)]
-    [InlineData(PushedAuthorizationBehavior.Disable, false)]
-    [InlineData(PushedAuthorizationBehavior.UseIfAvailable, true)]
-    [InlineData(PushedAuthorizationBehavior.Disable, true)]
-    public async Task Handler_signs_in_with_and_without_par(PushedAuthorizationBehavior par, bool package)
+    [InlineData(PushedAuthorizationBehavior.UseIfAvailable, false, null)]
+    [InlineData(PushedAuthorizationBehavior.Disable, false, null)]
+    [InlineData(PushedAuthorizationBehavior.UseIfAvailable, true, null)]
+    [InlineData(PushedAuthorizationBehavior.Disable, true, null)]
+    [InlineData(PushedAuthorizationBehavior.Require, false, ClientSecret)]
+    [InlineData(PushedAuthorizationBehavior.Disable, false, ClientSecret)]
+    [InlineData(PushedAuthorizationBehavior.Require, true, ClientSecret)]
+    [InlineData(PushedAuthorizationBehavior.Disable, true, ClientSecret)]
+    public async Task Handler_signs_in_with_and_without_par(PushedAuthorizationBehavior par, bool package, string? secret)
     {
-        await using var setup = await SetUpAsync(par, package);
+        await using var setup = await SetUpAsync(par, package, secret);
 
         using var page = await SignInAsync(setup);
 
@@ -224,6 +244,110 @@ public sealed class AspNetCoreOidcInteropTests
         Assert.True(set.TokenValidationParameters.ValidateAudience);
         Assert.True(set.TokenValidationParameters.ValidateIssuer);
         Assert.Equal(["openid"], set.Scope);
+    }
+
+    /// <summary>The ID token checks hold as in <c>HeimdallJwtBearerTests</c>: the package builds them from nothing (#182, R1).</summary>
+    [Fact]
+    public async Task Package_settings_hold_when_the_caller_replaces_a_check()
+    {
+        const string Issuer = "https://acme.example.com";
+        using var key = RSA.Create(2048);
+        var set = Resolve(null, options =>
+        {
+            var checks = options.TokenValidationParameters;
+            checks.IssuerValidator = (issuer, _, _) => issuer;
+            checks.AudienceValidator = (_, _, _) => true;
+            checks.AlgorithmValidator = (_, _, _, _) => true;
+            checks.LifetimeValidator = (_, _, _, _) => true;
+            checks.SignatureValidator = (token, _) => new JsonWebToken(token);
+            checks.IssuerSigningKey = new RsaSecurityKey(key);
+            checks.IssuerSigningKeyResolver = (_, _, _, _) => [new RsaSecurityKey(key)];
+            checks.ClockSkew = TimeSpan.FromDays(365);
+            checks.RoleClaimType = "groups";
+            options.TokenHandler = new AcceptsEverything();
+            options.ProtocolValidator = new OpenIdConnectProtocolValidator
+            {
+                IdTokenValidator = (_, _) => { },
+                RequireNonce = false,
+                RequireSub = false,
+                NonceLifetime = TimeSpan.FromMinutes(5),
+            };
+        });
+
+        var enforced = set.TokenValidationParameters;
+        Assert.Null(enforced.AudienceValidator);
+        Assert.Null(enforced.AlgorithmValidator);
+        Assert.Null(enforced.LifetimeValidator);
+        Assert.Null(enforced.SignatureValidator);
+        Assert.Null(enforced.IssuerSigningKey);
+        Assert.Null(enforced.IssuerSigningKeyResolver);
+        Assert.Equal(TimeSpan.FromMinutes(5), enforced.ClockSkew);
+        Assert.Equal(Issuer, enforced.IssuerValidator(Issuer, null, enforced));
+        Assert.Throws<SecurityTokenInvalidIssuerException>(() => enforced.IssuerValidator("https://other.example.com", null, enforced));
+        Assert.IsType<JsonWebTokenHandler>(set.TokenHandler);
+        Assert.Null(set.ProtocolValidator.IdTokenValidator);
+        Assert.True(set.ProtocolValidator.RequireNonce);
+        Assert.True(set.ProtocolValidator.RequireSub);
+
+        // Settings that are not a check stay.
+        Assert.Equal("groups", enforced.RoleClaimType);
+        Assert.Equal(TimeSpan.FromMinutes(5), set.ProtocolValidator.NonceLifetime);
+
+        // The enforced handler and parameters together refuse a token that another key signed.
+        var forged = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = Issuer,
+            Audience = "web-app",
+            SigningCredentials = new SigningCredentials(new RsaSecurityKey(key), SecurityAlgorithms.RsaSha256),
+        });
+        Assert.False((await set.TokenHandler.ValidateTokenAsync(forged, enforced)).IsValid);
+    }
+
+    private sealed class AcceptsEverything : TokenHandler
+    {
+        public override Task<TokenValidationResult> ValidateTokenAsync(string token, TokenValidationParameters validationParameters) =>
+            Task.FromResult(new TokenValidationResult { IsValid = true });
+    }
+
+    /// <summary>The package cannot add the Basic header to a finished client, so it says so and does not send the secret in the body.</summary>
+    [Fact]
+    public void Package_refuses_a_client_secret_with_a_finished_backchannel()
+    {
+        using var client = new HttpClient();
+
+        Assert.Throws<InvalidOperationException>(() => Resolve("secret", options => options.Backchannel = client));
+        Assert.Same(client, Resolve(null, options => options.Backchannel = client).Backchannel);
+    }
+
+    private static OpenIdConnectOptions Resolve(string? secret, Action<OpenIdConnectOptions> configure)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAuthentication().AddHeimdallOpenIdConnect("https://acme.example.com", "web-app", secret, configure);
+        using var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get(OpenIdConnectDefaults.AuthenticationScheme);
+    }
+
+    /// <summary>The handler of docs/integration/recipes/aspnet-core.md. Keep the two the same.</summary>
+    private sealed class HeimdallBasicAuthHandler : DelegatingHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Content is FormUrlEncodedContent body)
+            {
+                var form = QueryHelpers.ParseQuery(await body.ReadAsStringAsync(cancellationToken));
+                if (form.Remove("client_secret", out var secret))
+                {
+                    // RFC 6749, section 2.3.1: form-urlencode the ID and the secret, join them with a colon, then base64-encode.
+                    var credentials = $"{Uri.EscapeDataString(form["client_id"].ToString())}:{Uri.EscapeDataString(secret.ToString())}";
+                    request.Headers.Authorization = new AuthenticationHeaderValue(
+                        "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials)));
+                    request.Content = new FormUrlEncodedContent(form.Select(p => KeyValuePair.Create(p.Key, p.Value.ToString())));
+                }
+            }
+
+            return await base.SendAsync(request, cancellationToken);
+        }
     }
 
     [DockerTheory]

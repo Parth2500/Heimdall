@@ -189,7 +189,7 @@ builder.Services.AddOptions<BreachCheckOptions>()
     .Bind(builder.Configuration.GetSection(BreachCheckOptions.SectionName))
     .Validate(options => options.Validate().Count == 0, "Invalid settings in " + BreachCheckOptions.SectionName + ".")
     .ValidateOnStart();
-if (builder.Configuration.GetValue($"{BreachCheckOptions.SectionName}:Enabled", true))
+if (builder.Configuration.GetValue($"{BreachCheckOptions.SectionName}:Enabled", new BreachCheckOptions().Enabled))
 {
     builder.Services.AddHttpClient<IBreachedPasswordCheck, HibpBreachedPasswordCheck>(client => client.DefaultRequestHeaders.UserAgent.ParseAdd("Heimdall"));
 }
@@ -282,8 +282,8 @@ app.MapPost(TokenEndpoint.Path, TokenEndpoint.HandleAsync);
 app.MapPost(RevokeEndpoint.Path, RevokeEndpoint.HandleAsync);
 app.MapPost(IntrospectionEndpoint.Path, IntrospectionEndpoint.HandleAsync);
 app.MapPost(PushedAuthorizationEndpoint.Path, PushedAuthorizationEndpoint.HandleAsync);
-app.MapGet(WellKnownEndpoints.DiscoveryPath, WellKnownEndpoints.DiscoveryAsync);
-app.MapGet(WellKnownEndpoints.JwksPath, WellKnownEndpoints.JwksAsync);
+app.MapGet(WellKnownEndpoints.DiscoveryPath, WellKnownEndpoints.DiscoveryAsync).WithMetadata(new LastGoodTenantAttribute());
+app.MapGet(WellKnownEndpoints.JwksPath, WellKnownEndpoints.JwksAsync).WithMetadata(new LastGoodTenantAttribute());
 SessionEndpoints.Map(app);
 AuthorizeEndpoint.Map(app);
 LogoutEndpoint.Map(app);
