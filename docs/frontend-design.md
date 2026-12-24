@@ -514,6 +514,28 @@ Status: **Built** on 2026-12-16 from the approved [consent design note](consent-
 
 **Tests.** Browser tests (#72) and accessibility tests (#73) cover these pages. Dark mode of both pages follows the kit tokens, and the dark mockups were not compared.
 
+### U21. Devices and sessions
+
+Status: **Built** on 2026-12-24 (#192, D98 to D101). The page follows the `Portal-Devices` mockup.
+
+| Page | Shown to the user |
+|---|---|
+| `/account/sessions` | One list for each signed-in account of the browser. Each session shows its device, its sign-in time and method, and its last activity. This browser has the text "This device" and no "Sign out" button. |
+| `/account/sessions`, below the list | "Sign out of all other sessions", when there is something to end, and "Sign out everywhere". A sentence tells how many earlier sign-ins still give an app access (D99). |
+| `/account/select-account`, `/account/apps`, `/account/passkeys` | A link "Devices and sessions". |
+
+Each action works at once (D101). Then the page reads the list again and moves the focus to the result. When the list cannot be read, the page shows no old list.
+
+**Changes from the mockup.**
+
+| Mockup | Page | Reason |
+|---|---|---|
+| The portal frame with a side menu | The card of the other account pages | The portal does not exist yet (#33). |
+| "Near Vadodara, India" | None | Heimdall has no source for places (D98). |
+| "2 hours ago" | A date and time | The other pages show dates. |
+| "Connected devices" (device code) | None | Heimdall has no device code grant. |
+| No "Sign out everywhere" | A second button | The issue asks to end all sessions, also this one. |
+
 ## Passkeys (#31)
 
 | Page | Change |

@@ -6,6 +6,7 @@
 # Secrets of a deployment (deploy/init.sh)
 deploy/heimdall.env
 deploy/secrets/
+deploy/backups/
 
 # dotenv files
 .env

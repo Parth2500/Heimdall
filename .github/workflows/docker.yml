@@ -45,3 +45,27 @@ jobs:
           deploy/init.sh
           sed -i 's/^TUNNEL_TOKEN=$/TUNNEL_TOKEN=check/' deploy/.env
           docker compose -f deploy/compose.yml config --quiet
+
+      - name: Test the Worker of the free address
+        run: node --test
+        working-directory: deploy/worker
+
+      # A real backup and restore with the scripts of the operator (docs/backup-restore.md).
+      - name: Back up and restore
+        working-directory: deploy
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age
+          age-keygen -o "$RUNNER_TEMP/identity.txt"
+          age-keygen -y "$RUNNER_TEMP/identity.txt" > secrets/backup-recipients.txt
+          docker tag heimdall-migrate:ci heimdall-migrate
+          docker tag heimdall:ci heimdall
+          docker compose up -d --wait postgres
+          docker compose run --rm -T migrate
+          docker compose run --rm -T --no-deps heimdall create-tenant login.example.com Example
+          file=$(./backup.sh)
+          docker compose run --rm -T --no-deps heimdall create-tenant later.example.com Later
+          ./restore.sh "$file" "$RUNNER_TEMP/identity.txt"
+          docker compose run --rm -T migrate
+          hosts=$(docker compose exec -T postgres psql -U postgres -d heimdall -At -c 'SELECT host FROM tenants')
+          test "$hosts" = login.example.com
+          docker compose down -v

@@ -40,6 +40,39 @@ CsCheck_Seed=<seed> dotnet test tests/Heimdall.UnitTests --filter "FullyQualifie
 ```
 Add each failure as an example test too, so that it stays tested.
 
+### Fuzzing
+
+`tests/Heimdall.Fuzz` has one harness for each parser that reads bytes from an attacker. The harnesses use SharpFuzz and libFuzzer, which change the inputs toward code that no earlier input reached. The property tests use random inputs, so they can miss that code.
+
+| Target | Code under test |
+|---|---|
+| `jwt` | `Jws`, `TenantJwsVerifier`, `AccessTokenValidator`, `IdTokenHintValidator` |
+| `dpop-proof` | `DpopProofValidator` |
+| `client-assertion` | `ClientAssertionValidator` |
+| `oauth-form` | `OAuthFormReader`, which has the form rules of `/token`, `/revoke`, `/par`, and `/introspect`, and the parsers of the parameter values |
+| `public-jwk` | `PublicJwk` |
+
+A parser must return a result for every input. An exception, a run of more than 5 seconds, or an allocation of more than 4 MiB for one input is a finding. The harness signs the JWT inputs, because a fuzzer cannot make a valid signature.
+
+To fuzz one parser for 60 seconds on Linux, install clang with its libFuzzer runtime, then run the script:
+```
+sudo apt-get install clang libclang-rt-dev
+tests/Heimdall.Fuzz/run.sh oauth-form 60
+```
+
+The script writes new inputs and findings to `.local/fuzz`. The committed inputs are in `tests/Heimdall.Fuzz/corpus`. `Program.cs` and the summary of each target describe the input format.
+
+When the fuzzer finds an input:
+1. Run the input again. This needs no clang:
+   ```
+   dotnet run --project tests/Heimdall.Fuzz -- oauth-form .local/fuzz/oauth-form/findings/<file>
+   ```
+2. Write a unit test that fails with this input.
+3. Correct the parser.
+4. Add the input to the corpus.
+
+The workflow `fuzz.yml` runs each harness for 20 minutes each week, and for one minute on a pull request that changes a parser. Its log is public, and it prints each finding.
+
 ### Mutation testing
 
 Stryker.NET is a local tool. It mutates one project and runs the unit tests against each mutant.
@@ -52,7 +85,7 @@ dotnet stryker --project Heimdall.Infrastructure.csproj -m "**/Keys/AccessTokenV
 dotnet stryker --project Heimdall.Api.csproj -m "**/Endpoints/OAuthFormReader.cs"
 ```
 
-In Infrastructure and Api, only the token and hint validators, the DPoP proof validator, the outbound address guard, and the form reader have unit tests. The integration tests cover the rest. In `Heimdall.AspNetCore`, only `DpopCheck` has unit tests.
+In Infrastructure and Api, only the token and hint validators, the DPoP proof validator, the outbound address guard, and the form reader have unit tests. The integration tests cover the rest. In `Heimdall.AspNetCore`, only `DpopCheck` and the in-memory replay store have unit tests.
 
 A surviving mutant shows a rule that no test checks. Write a test that kills it.
 Some mutants change only the timing or the text, and no test can detect them. Mark each one in the code with `// Stryker disable once <mutator> : <reason>`.
@@ -81,7 +114,7 @@ Delete the `.key` file that the export also writes. Without the variables, the t
 
 ## The session API and database logins
 
-The API for the Angular account pages is under `/session/v1`. It covers sign-in, accounts, consent, sign-up, password reset, and passkeys. It needs the antiforgery header, so test it with the integration tests, not plain `curl`. In Development, its OpenAPI 3.1 document is at `https://acme.localhost:7200/openapi/v1.json`, and the Scalar page at `https://acme.localhost:7200/scalar/`. A generator can make a client from the document. The OAuth and OpenID Connect endpoints are not in it: discovery and the RFCs describe them.
+The API for the Angular account pages is under `/session/v1`. It covers sign-in, accounts, sessions, consent, sign-up, password reset, and passkeys. It needs the antiforgery header, so test it with the integration tests, not plain `curl`. In Development, its OpenAPI 3.1 document is at `https://acme.localhost:7200/openapi/v1.json`, and the Scalar page at `https://acme.localhost:7200/scalar/`. A generator can make a client from the document. The OAuth and OpenID Connect endpoints are not in it: discovery and the RFCs describe them.
 
 The local `heimdall` database user is a superuser, so it bypasses row-level security. The integration tests use restricted logins instead. To run locally with the same restriction, create the logins once, then use them in `ConnectionStrings:Heimdall` and `ConnectionStrings:HeimdallPlatform`. Keep the superuser for migrations and `seed-dev`.
 ```sql
@@ -124,7 +157,7 @@ docker build -t heimdall-migrate --target migrate .
   ```
   docker run --rm heimdall-migrate --connection "<owner connection string>"
   ```
-- Outside Development, the server refuses to start until a production key store exists (#34). The development key file holds plain private keys, so it is allowed only in Development.
+- Outside Development, the server refuses to start without `Heimdall:KeyStore:MasterKeyPath` (D97). The development key file holds plain private keys, so it is allowed only in Development.
 
 ## Operations
 

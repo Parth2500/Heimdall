@@ -6,7 +6,7 @@
 #   docker build -t heimdall-migrate --target migrate .   the migration bundle, run once for each release
 #
 # The server listens on port 8080 over plain HTTP. TLS ends at the proxy in front (Cloudflare, an ingress).
-# Outside Development the server refuses to start until a production key store exists (#34).
+# Outside Development the server refuses to start without a master key (Heimdall:KeyStore:MasterKeyPath, D97).
 
 # ---- Account pages (Angular) ----
 FROM docker.io/library/node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS ui

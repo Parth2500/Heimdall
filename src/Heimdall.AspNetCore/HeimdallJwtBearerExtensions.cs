@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -15,7 +16,8 @@ public static class HeimdallJwtBearerExtensions
 
     /// <summary>
     /// Adds JWT bearer authentication for one Heimdall tenant. A DPoP-bound token needs the <c>DPoP</c> scheme and a
-    /// proof of its key (RFC 9449). A token with no key is a bearer token.
+    /// proof of its key (RFC 9449). A token with no key is a bearer token. An API on more than one server also
+    /// registers an <see cref="IDpopReplayStore"/> that the servers share.
     /// </summary>
     /// <param name="builder">The authentication builder.</param>
     /// <param name="issuer">The issuer of the tenant, exactly as discovery gives it.</param>
@@ -42,6 +44,7 @@ public static class HeimdallJwtBearerExtensions
 
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton(services => new DpopCheck(services.GetService<TimeProvider>() ?? TimeProvider.System));
+        builder.Services.TryAddSingleton<IDpopReplayStore>(services => new InMemoryDpopReplayStore(services.GetService<TimeProvider>() ?? TimeProvider.System));
 
         // Runs after the caller's settings.
         builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
@@ -49,6 +52,7 @@ public static class HeimdallJwtBearerExtensions
             {
                 Enforce(options, issuer, audience, http, dpop);
                 ReadDpopScheme(options);
+                RethrowStoreFailure(options.Events);
             });
         return builder;
     }
@@ -97,6 +101,21 @@ public static class HeimdallJwtBearerExtensions
     }
 
     /// <summary>
+    /// A failed store is an error of the API, not of the token. A 401 would tell the client to get a new token, which
+    /// does not help. The request fails before the caller's event, so that event cannot accept it.
+    /// </summary>
+    private static void RethrowStoreFailure(JwtBearerEvents events)
+    {
+        var failed = events.OnAuthenticationFailed;
+        events.OnAuthenticationFailed = context =>
+        {
+            // The JWT handler catches this and raises the event once more with the same exception. So throw the wrapper
+            // and not its cause: the second time, the cause would reach the caller's event.
+            return context.Exception is DpopReplayStoreException failure ? throw failure : failed(context);
+        };
+    }
+
+    /// <summary>
     /// Checks the key of a token (RFC 9449, section 7). The check is here and not in an event, so a caller's events
     /// cannot replace it.
     /// </summary>
@@ -112,7 +131,7 @@ public static class HeimdallJwtBearerExtensions
 
             var confirmation = result.ClaimsIdentity.FindFirst("cnf")?.Value;
             var refusal = http.HttpContext is { } context
-                ? dpop.Refusal(context.Request, token, confirmation)
+                ? await dpop.RefusalAsync(context.Request, token, confirmation, context.RequestServices.GetRequiredService<IDpopReplayStore>).ConfigureAwait(false)
                 : "There is no request to check.";
             return refusal is null
                 ? result

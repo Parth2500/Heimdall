@@ -56,6 +56,9 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
     /// <summary>The port in the issuer. A browser test has a real port; the in-memory tests have none.</summary>
     public int? IssuerPort { get; init; }
 
+    /// <summary>True keeps the key store that Program.cs registers from the settings.</summary>
+    public bool UseConfiguredKeyStore { get; init; }
+
     /// <summary>A clock that replaces <see cref="Time"/>. A browser has its own clock, so a browser test uses the real one.</summary>
     public TimeProvider? Clock { get; init; }
 
@@ -103,8 +106,12 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton(Clock ?? Time);
-            services.RemoveAll<IKeyMaterialStore>();
-            services.AddDevelopmentKeyFile(_postgres.KeyFilePath);
+            if (!UseConfiguredKeyStore)
+            {
+                services.RemoveAll<IKeyMaterialStore>();
+                services.AddDevelopmentKeyFile(_postgres.KeyFilePath);
+            }
+
             services.Configure<IssuerOptions>(options => options.Port = IssuerPort);
 
             if (DatabaseFault is { } fault)

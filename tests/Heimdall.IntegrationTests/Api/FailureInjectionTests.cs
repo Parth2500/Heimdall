@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Heimdall.Application.Audit;
 using Heimdall.Application.Keys;
@@ -182,6 +183,7 @@ public sealed class FailureInjectionTests : IClassFixture<ToxiproxyFixture>
 
     [DockerTheory]
     [InlineData("UPDATE sessions SET revoked_at")]
+    [InlineData("DELETE FROM authorization_codes")]
     [InlineData("UPDATE token_families SET revoked_at")]
     [InlineData("INSERT INTO backchannel_logouts")]
     [InlineData(DatabaseFault.Commit)]
@@ -202,6 +204,36 @@ public sealed class FailureInjectionTests : IClassFixture<ToxiproxyFixture>
         await _network.RestoreAsync();
         using var retry = await SignOutAsync(flow, tokens);
         Assert.Equal(HttpStatusCode.Found, retry.StatusCode);
+        Assert.Equal((1, 1, 1), await SignOutStateAsync(flow));
+    }
+
+    [DockerTheory]
+    [InlineData("SELECT 1 FROM users")]
+    [InlineData("UPDATE sessions SET revoked_at")]
+    [InlineData("DELETE FROM authorization_codes")]
+    [InlineData("UPDATE token_families SET revoked_at")]
+    [InlineData("INSERT INTO backchannel_logouts")]
+    [InlineData(DatabaseFault.Commit)]
+    public async Task Lost_connection_in_a_sign_out_everywhere_changes_nothing_and_a_retry_works(string statement)
+    {
+        await using var flow = await SetUpAsync();
+        await SignInToClientAsync(flow);
+        var sid = await flow.ReadAsync(db => db.Sessions.Select(s => s.Sid).SingleAsync());
+        Task<HttpResponseMessage> EndAllAsync() =>
+            flow.Browser.SendAsync(HttpMethod.Post, "session/v1/sessions/end-all", JsonContent.Create(new { sid, keep_current = false }));
+
+        flow.Fault.Before(statement, _network.CutAsync);
+        using (var failed = await EndAllAsync())
+        {
+            await AssertFailedAsync(failed);
+        }
+
+        Assert.True(flow.Fault.Fired);
+        Assert.Equal((0, 0, 0), await SignOutStateAsync(flow));
+
+        await _network.RestoreAsync();
+        using var retry = await EndAllAsync();
+        Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode);
         Assert.Equal((1, 1, 1), await SignOutStateAsync(flow));
     }
 

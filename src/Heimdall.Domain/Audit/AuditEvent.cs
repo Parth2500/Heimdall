@@ -38,6 +38,7 @@ public static class AuditEventTypes
     public const string ClientSecretRotated = "client.secret_rotated";
     public const string TenantChanged = "tenant.changed";
     public const string TenantCreated = "tenant.created";
+    public const string UserCreated = "user.created";
     public const string UserDisabled = "user.disabled";
     public const string UserEnabled = "user.enabled";
     public const string KeyCreated = "key.created";
@@ -46,6 +47,9 @@ public static class AuditEventTypes
     public const string KeyRemoved = "key.removed";
     public const string PasskeyRegistered = "passkey.registered";
     public const string PasskeyRemoved = "passkey.removed";
+
+    /// <summary>A platform event. <c>deploy/postgres/after-restore.sql</c> writes it (D102).</summary>
+    public const string DatabaseRestored = "database.restored";
 }
 
 /// <summary>

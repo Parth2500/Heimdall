@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Creates the secrets of a new deployment: .env, heimdall.env, and secrets/key-ring.pfx. Run it once on the server.
+# Creates the secrets of a new deployment: .env, heimdall.env, and the files in secrets/. Run it once on the server.
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 
-for file in .env heimdall.env secrets/key-ring.pfx; do
+for file in .env heimdall.env secrets/key-ring.pfx secrets/master.key; do
   if [ -e "$file" ]; then
     echo "$file exists. New passwords would not match the database, so nothing changed." >&2
     exit 1
@@ -25,9 +25,12 @@ openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=heimdall-key-rin
   -keyout "$work/key" -out "$work/crt" 2>/dev/null
 PASSWORD=$certificate_password openssl pkcs12 -export -inkey "$work/key" -in "$work/crt" \
   -out secrets/key-ring.pfx -passout env:PASSWORD
-# The server runs as uid 1654 and must read the file. The folder stays closed to other users of this machine, and the
-# file has a password.
-chmod 644 secrets/key-ring.pfx
+
+# The master key that encrypts the signing keys in the database (D97).
+openssl rand -base64 32 > secrets/master.key
+
+# The server runs as uid 1654 and must read both files. The folder stays closed to other users of this machine.
+chmod 644 secrets/key-ring.pfx secrets/master.key
 
 cat > .env <<EOF
 # Read by Docker Compose. Paste the token of the tunnel here.
@@ -51,4 +54,4 @@ Heimdall__Registration__CodeKey=$(openssl rand -base64 32)
 #Heimdall__Email__Smtp__Password=
 EOF
 
-echo "Created .env, heimdall.env, and secrets/key-ring.pfx. Next: set TUNNEL_TOKEN in .env."
+echo "Created .env, heimdall.env, secrets/key-ring.pfx, and secrets/master.key. Next: set TUNNEL_TOKEN in .env."

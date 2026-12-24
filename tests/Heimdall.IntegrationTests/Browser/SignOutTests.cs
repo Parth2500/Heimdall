@@ -81,6 +81,32 @@ public sealed class SignOutTests(BrowserHost host) : BrowserTest(host)
         await page.WaitForURLAsync(new Regex("error=(login_required|account_selection_required)"));
     }
 
+    [BrowserFact]
+    public async Task A_user_ends_another_device_and_then_every_session()
+    {
+        await using var laptop = await NewContextAsync();
+        await using var phone = await NewContextAsync();
+        var page = await laptop.NewPageAsync();
+        var other = await phone.NewPageAsync();
+        await SignInAsync(page);
+        await SignInAsync(other);
+
+        await page.GotoAsync(BrowserHost.Issuer + "/account/sessions");
+        await Expect(page.GetByText("This device.")).ToHaveCountAsync(1);
+        // The other tests of this host leave live sessions of the same user, so there can be more than one.
+        await Button(page, "Sign out of all other sessions").ClickAsync();
+        await Expect(page.GetByText(Host.Email + " is signed out of all other sessions.")).ToBeFocusedAsync();
+        await Expect(page.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(1);
+
+        await other.GotoAsync(Authorize("&prompt=none"));
+        await other.WaitForURLAsync(new Regex("error=login_required"));
+
+        await Button(page, "Sign out everywhere").ClickAsync();
+        await Expect(page.GetByText("No account is signed in on this browser.")).ToBeVisibleAsync();
+        await page.GotoAsync(Authorize("&prompt=none"));
+        await page.WaitForURLAsync(new Regex("error=login_required"));
+    }
+
     [BrowserTheory]
     [InlineData("&prompt=login")]
     [InlineData("&max_age=0")]

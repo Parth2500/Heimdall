@@ -210,6 +210,7 @@ A token is valid when `used_at IS NULL` and its family is not revoked or expired
 | `created_at`, `last_seen_at` | timestamptz | |
 | `auth_time` | timestamptz | For `max_age`. |
 | `method` | text | The method of the latest sign-in: `password` (default) or `passkey` (D89). |
+| `device` | varchar(64), null | The browser and system of the sign-in, such as `Firefox on Windows` (D98). Only words from a fixed list. Null for an unknown browser. No rule reads it. |
 | `absolute_expires_at` | timestamptz | |
 | `revoked_at` | timestamptz, null | |
 
@@ -279,7 +280,7 @@ D19: each tenant has its own keys.
 | `kid` | text | **Unique with `tenant_id`.** |
 | `algorithm` | text | Check: `RS256`. |
 | `public_jwk` | jsonb | |
-| `private_key_ref` | text | A Key Vault or KMS reference. For local development, a `devfile:` reference to an entry in the development key file. Never a plain key. |
+| `private_key_ref` | text | The private key, encrypted with the master key: `aesgcm:<master key ID>:<nonce, ciphertext, tag>` (D97). For local development, a `devfile:` reference to an entry in the development key file. Never a plain key. |
 | `status` | text | `pending`, `active`, `retired`. |
 | `published_at` | timestamptz | When the key enters the JWKS. |
 | `signing_from` | timestamptz | At least one JWKS cache lifetime after `published_at`. |
@@ -392,10 +393,14 @@ WHERE  tenant_id = :t AND user_id = :u AND client_pk = :c AND revoked_at IS NULL
 
 The first statement is the lock. A second removal at the same time waits on the row, then matches no row and stops. A family that a reuse or a sign-out revoked keeps its reason. The delete comes before the family update on purpose. A redemption that runs at the same time holds its code row, so the delete waits. Then the delete skips that code, and the family update sees and revokes the new family. A redemption that starts later finds no code. The delete removes only unredeemed codes, because a family points to a redeemed code. One gap stays: an `/authorize` request that read the consent before the revocation can still insert a code after it (milliseconds). The session of the browser and the families of other clients do not change.
 
-**End a session** (`/oauth/v1/logout`, `/session/v1/logout`, D33). Three statements in one transaction:
+**End a session** (`/oauth/v1/logout`, `/session/v1/logout`, `/session/v1/sessions/end`, D33). Four statements in one transaction:
 ```sql
 UPDATE sessions SET revoked_at = @now
-WHERE  tenant_id = @tenant AND id_hash = @hash AND revoked_at IS NULL;
+WHERE  tenant_id = @tenant AND id_hash = @hash AND revoked_at IS NULL
+RETURNING user_id;
+
+DELETE FROM authorization_codes
+WHERE  tenant_id = @tenant AND user_id = @user AND sid = @sid AND family_id IS NULL;
 
 UPDATE token_families SET revoked_at = @now, revoked_reason = 'user_logout'
 WHERE  tenant_id = @tenant AND sid = @sid AND revoked_at IS NULL
@@ -409,6 +414,30 @@ JOIN   clients AS c ON c.tenant_id = f.tenant_id AND c.id = f.client_pk
 WHERE  c.backchannel_logout_uri IS NOT NULL
 RETURNING client_pk;
 ```
+The codes go before the families, for the reason in "Remove a consent".
+
+**End every session of a user** (`EfLogoutStore.EndSessionsOfUserAsync`, `/session/v1/sessions/end-all`, D99). One transaction. `@keep` is the `sid` of the sign-in that stays, or null:
+```sql
+SELECT 1 FROM users WHERE tenant_id = @tenant AND id = @user FOR NO KEY UPDATE;
+
+UPDATE sessions SET revoked_at = @now
+WHERE  tenant_id = @tenant AND user_id = @user
+  AND  (@keep IS NULL OR sid IS DISTINCT FROM @keep) AND revoked_at IS NULL
+RETURNING id_hash, sid;
+
+DELETE FROM authorization_codes
+WHERE  tenant_id = @tenant AND user_id = @user
+  AND  (@keep IS NULL OR sid IS DISTINCT FROM @keep) AND family_id IS NULL;
+
+UPDATE token_families SET revoked_at = @now, revoked_reason = 'user_logout'
+WHERE  tenant_id = @tenant AND user_id = @user
+  AND  (@keep IS NULL OR sid IS DISTINCT FROM @keep) AND revoked_at IS NULL
+RETURNING id, client_pk, sid;
+
+INSERT INTO backchannel_logouts (...)  -- as in "End a session", for every sid that ended here
+```
+The user row is the lock, as in "Reset a password" and "Disable a user". So two of these transactions run one after the other, and the second finds nothing to end. The lock is `NO KEY`, because a redemption at the same time inserts a family that references the user. With a full `FOR UPDATE`, that redemption would wait for this transaction while this transaction waits for its code: a deadlock. The families are found by user and not by session, because a refresh token outlives its session.
+
 **Deliver a back-channel logout** (`BackchannelLogoutDelivery`, D35). A pass takes the due rows in one statement:
 ```sql
 UPDATE backchannel_logouts
@@ -576,9 +605,9 @@ Order: delete families first, then codes. `authorization_codes.family_id` has `O
 
 The file `.local/signing-keys.json` holds the development keys. Rules:
 - `.gitignore` excludes `.local/`.
-- Heimdall reads this file only when the environment is `Development`. In any other environment, the server does not start, because no other key store exists yet.
-- The file store rejects a reference without the `devfile:` prefix. A Key Vault or KMS reference never falls back to a file key.
+- Heimdall reads this file only when the environment is `Development`. In any other environment, the server does not start without a master key (D97).
+- The file store rejects a reference without the `devfile:` prefix. An encrypted key never falls back to a file key.
 - `seed-dev` creates the first key of the development tenant. The store creates the file when it writes the first key.
 - The file holds plain PKCS#8 keys. On Unix, Heimdall creates the folder with mode 0700 and the file with mode 0600. A FAT or NTFS drive ignores these modes.
 - A real key never goes into the repository, a chat, or a log. The development keys are not trusted outside the local machine.
-- `IKeyMaterialStore` in `Application` hides the source. It creates a key and signs data. The private key never leaves the store. Key Vault or KMS replaces the file on deployment, with no change to the signing code.
+- `IKeyMaterialStore` in `Application` hides the source. It creates a key and signs data. The private key never leaves the store. `EncryptedKeyStore` replaces the file on deployment, with no change to the signing code.

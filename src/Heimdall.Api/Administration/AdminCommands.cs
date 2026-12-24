@@ -18,6 +18,7 @@ internal static class AdminCommands
     public const string Usage = """
         Commands:
           create-tenant <host> <name> [--close-registration]
+          set-registration <tenant host> open|closed
           register-client <tenant host> <client_id> --name <name> --type public|confidential --grant <grant>...
               [--scope <scope>]... [--redirect-uri <uri>]... [--audience <uri>]...
               [--post-logout-redirect-uri <uri>]... [--backchannel-logout-uri <uri>]
@@ -25,6 +26,8 @@ internal static class AdminCommands
               [--no-consent] [--require-dpop] [--require-par]
               <grant> is authorization_code, client_credentials, or refresh_token.
           rotate-secret <tenant host> <client_id> [--overlap <d.hh:mm:ss>]
+          create-user <tenant host> <email>
+              It reads the password from standard input, never from an argument.
           disable-user <tenant host> <email or user ID>
           enable-user <tenant host> <email or user ID>
           remove-key <tenant host> <kid>
@@ -40,13 +43,15 @@ internal static class AdminCommands
     private static readonly Dictionary<string, Func<Context, Task<int>>> Commands = new(StringComparer.Ordinal)
     {
         ["create-tenant"] = CreateTenantAsync,
+        ["set-registration"] = SetRegistrationAsync,
         ["register-client"] = RegisterClientAsync,
         ["rotate-secret"] = RotateSecretAsync,
+        ["create-user"] = CreateUserAsync,
         ["disable-user"] = DisableUserAsync,
         ["enable-user"] = EnableUserAsync,
     };
 
-    private sealed record Context(IServiceProvider Services, string[] Args, string CorrelationId, TextWriter Out, TextWriter Error, CancellationToken Cancellation)
+    private sealed record Context(IServiceProvider Services, string[] Args, string CorrelationId, Func<string?> ReadPassword, TextWriter Out, TextWriter Error, CancellationToken Cancellation)
     {
         public AdministrationService Administration => Services.GetRequiredService<AdministrationService>();
 
@@ -63,13 +68,14 @@ internal static class AdminCommands
         && !name.StartsWith('/')
         && !name.Contains('=', StringComparison.Ordinal);
 
+    /// <param name="readPassword">Gives the new password of a user, or null when there is none.</param>
     /// <returns>The exit code: 0 done, 1 refused and nothing changed, 2 wrong arguments.</returns>
-    public static async Task<int> RunAsync(IServiceProvider services, string[] args, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(IServiceProvider services, string[] args, Func<string?> readPassword, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         var scope = services.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
-            var context = new Context(scope.ServiceProvider, args, $"cli-{args[0]}-{Guid.NewGuid():N}", output, error, cancellationToken);
+            var context = new Context(scope.ServiceProvider, args, $"cli-{args[0]}-{Guid.NewGuid():N}", readPassword, output, error, cancellationToken);
             try
             {
                 return await Commands[args[0]](context);
@@ -99,6 +105,27 @@ internal static class AdminCommands
         await context.Out.WriteLineAsync($"  tenant host: {tenant.Host}");
         await context.Out.WriteLineAsync($"  tenant id:   {tenant.Id}");
         await context.Out.WriteLineAsync($"  sign-up:     {(tenant.RegistrationOpen ? "open" : "closed")}");
+        return Done;
+    }
+
+    private static async Task<int> SetRegistrationAsync(Context context)
+    {
+        var arguments = CommandArguments.Parse(context.Args, 2, [], []);
+        var open = arguments[1] switch
+        {
+            "open" => true,
+            "closed" => false,
+            _ => throw new UsageException("The registration is open or closed."),
+        };
+        if (await SelectTenantAsync(context, arguments[0]) is not { } tenant)
+        {
+            return Failed;
+        }
+
+        var changed = await context.Administration.SetRegistrationAsync(tenant.Id, open, context.CorrelationId, context.Cancellation);
+        await context.Out.WriteLineAsync(changed
+            ? $"Sign-up is {arguments[1]}. Running servers follow within {Text(context.CacheLifetime)}."
+            : $"Sign-up is already {arguments[1]}. Nothing changed.");
         return Done;
     }
 
@@ -181,6 +208,28 @@ internal static class AdminCommands
         await context.Out.WriteLineAsync(result.OldValidUntil is { } until
             ? string.Create(CultureInfo.InvariantCulture, $"  old secret:    valid until {until:u}")
             : $"  old secret:    ended. Running servers refuse it within {Text(context.CacheLifetime)}.");
+        return Done;
+    }
+
+    private static async Task<int> CreateUserAsync(Context context)
+    {
+        var arguments = CommandArguments.Parse(context.Args, 2, [], []);
+        if (await SelectTenantAsync(context, arguments[0]) is not { } tenant)
+        {
+            return Failed;
+        }
+
+        // D104: an argument stays in the shell history and in the process list, so the password never is one.
+        if (context.ReadPassword() is not { Length: > 0 } password)
+        {
+            await context.Error.WriteLineAsync("No password, or the two entries differ. Nothing changed.");
+            return Failed;
+        }
+
+        var user = await context.Administration.CreateUserAsync(tenant.Id, arguments[1], password, context.CorrelationId, context.Cancellation);
+        await context.Out.WriteLineAsync("User created.");
+        await context.Out.WriteLineAsync($"  email:   {user.Email}");
+        await context.Out.WriteLineAsync($"  user id: {user.Id}");
         return Done;
     }
 

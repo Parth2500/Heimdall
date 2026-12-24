@@ -1,0 +1,2 @@
+{"typ":"dpop+jwt","alg":"ES256","jwk":{"kty":"EC","crv":"P-256","x":"axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY","y":"T-NC4v1af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"}}
+{"jti":"j3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0IjoiYXhmUjh1RXNRa2Y0dk9ibFk2UkE4bmNEZllFddGgvdjEvdG9rZW4iLCJpYXQiwWSIsInkiLOJiUU5DNHY0YWY1dU81LXRLZkEtZUZWRyTVY3T3k3WkFhRGVfVWZVIn19.eyJqdGkOjE4MDAwMDAwB9.AQEBAQEBAQEBAQU21e308IdrIjp7Iuth/v1/token","t":100000}

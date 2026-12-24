@@ -1,0 +1,2 @@
+{"alg":"RS256","typ":"at+jwt","kid":"k1"}
+{"iss":"https://acmeple.com","sub":"%ED%A0%80u","aud":"api","client_id":"spa","exp":1800000300,"iat":180000,"scope":"openid a.b","cnf":{"jkt":"1ZcOCOxn--y-DWpqq30jZyJGHTN0d2Hg-BV3u%C3%A9"},"fid":"000001"}

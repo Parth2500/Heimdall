@@ -1,0 +1,2 @@
+{"alg":"PS256","kid":"ps","typ":"JWT"}
+{"iss":"billing","sub":"billing","aud":"https://acme.example.com","jti":"j0","exp":1800000060,"iat":18,"nbf":1}

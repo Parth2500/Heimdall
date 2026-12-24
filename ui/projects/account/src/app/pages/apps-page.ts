@@ -80,7 +80,11 @@ import { PageFrame } from './page-frame';
             Remove access ends the tokens of the app, so it cannot get new access. The next time you
             use the app, it asks you again.
           </p>
-          <p class="hd-note"><a class="hd-link" href="/account/passkeys">Passkeys</a></p>
+          <p class="hd-note">
+            <a class="hd-link" href="/account/passkeys">Passkeys</a>
+            {{ ' · ' }}
+            <a class="hd-link" href="/account/sessions">Devices and sessions</a>
+          </p>
         }
       } @else if (loadFailed()) {
         <button class="hd-button hd-button--block" type="button" (click)="load()">Try again</button>

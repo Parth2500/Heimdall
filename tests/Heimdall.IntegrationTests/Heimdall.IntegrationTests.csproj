@@ -37,4 +37,9 @@
     <ProjectReference Include="..\..\src\Heimdall.AspNetCore\Heimdall.AspNetCore.csproj" />
   </ItemGroup>
 
+  <!-- BackupRestoreTests runs the file that restore.sh runs. -->
+  <ItemGroup>
+    <None Include="..\..\deploy\postgres\after-restore.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

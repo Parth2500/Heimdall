@@ -1,0 +1,2 @@
+{"alg":"RS256","typ":"at+jwt","kid":"k1"}
+{"iss":"httpclient_assertcom","sub":"u","aud":"api","client_id":"spa","exp":1800000300,"iat":180000,"cnf":{"jkt":"1ZcOCOR^NYy-DWgqq30jZyJGHTN0d2HglBV3ui>uA4I"},"fid":"0197a0001"}

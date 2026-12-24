@@ -17,7 +17,7 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(withInterceptors([heimdallInterceptor])),
     provideHeimdall(demoAuthConfig(window.location.origin), [
       { url: USERINFO_URL, resource: USERINFO_URL },
-      { url: SAMPLE_API, resource: SAMPLE_API },
+      ...(SAMPLE_API ? [{ url: SAMPLE_API, resource: SAMPLE_API }] : []),
     ]),
     // The callback must finish before the router reads the URL.
     provideAppInitializer(() => inject(DemoSession).start(window.location.href)),

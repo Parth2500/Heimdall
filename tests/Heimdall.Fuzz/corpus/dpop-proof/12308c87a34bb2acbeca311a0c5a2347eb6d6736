@@ -1,0 +1,2 @@
+{"typ":"dpop+jwt","alg":"ES256","jwk":{"kty":"EC","crv":"P-256","x":"axfR8uEsQkf4vOblY6RA8ncDfE6YtzOg9KE5RdiYwpY","y":"TmNC4v4af59223372036854775807V7Oy7ZAaD1e308"}}
+{"jti":"j1","htm":"GET","htu":"https://acme.example.com/oauth/v1/userinfo","iat":1800000000,"ath":"Pxa-1wifRlPl7yG_0oJNfzqq7MelmOfonFgOFgapzFI"}

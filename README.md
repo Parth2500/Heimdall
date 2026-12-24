@@ -113,7 +113,7 @@ Heimdall follows Clean Architecture: dependencies point inward, and tests fail t
 | `src/Heimdall.AspNetCore` | Package for .NET apps that use Heimdall |
 | `ui/` | Sign-in pages, demo app, browser library, and UI kit |
 | `samples/` | A small API that trusts Heimdall tokens |
-| `tests/` | Unit tests and PostgreSQL integration tests |
+| `tests/` | Unit tests, PostgreSQL integration tests, and [fuzz harnesses](docs/development.md#fuzzing) |
 
 ## Documentation
 
@@ -122,6 +122,7 @@ Heimdall follows Clean Architecture: dependencies point inward, and tests fail t
 | [Client documentation](docs/documentation.md) | How to connect an app or API |
 | [Development guide](docs/development.md) | Tests, the container image, and local tools |
 | [Deploy behind Cloudflare](docs/deploy-cloudflare.md) | Docker Compose and a Cloudflare Tunnel on one server |
+| [Back up and restore](docs/backup-restore.md) | What to back up, how to restore, and what a restore does to sessions |
 | [Operations runbook](docs/operations.md) | Database roles, migrations, admin commands, keys, jobs, and configuration |
 | [Threat model](docs/threat-model.md) | Threats and security decisions |
 | [Schema design](docs/schema-design.md) and [domain model](docs/domain-model.md) | Tables, atomic SQL, and entity rules |
