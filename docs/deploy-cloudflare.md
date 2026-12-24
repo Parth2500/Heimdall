@@ -143,9 +143,9 @@ Rootless containers can stop when the user logs out, and they do not start after
 
 1. Back up the database:
    ```
-   docker compose exec -T postgres pg_dump -U postgres -Fc heimdall > heimdall-$(date +%F).dump
+   ./backup.sh
    ```
-   The file holds password hashes, email addresses, and encrypted signing keys. Keep it encrypted, on another machine.
+   The first time, do the "Set up" of the [backup guide](backup-restore.md). Copy the file to another machine. It holds password hashes, email addresses, and encrypted signing keys.
 2. Get the new version and start it:
    ```
    git pull
