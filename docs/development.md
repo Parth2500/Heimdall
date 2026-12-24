@@ -85,7 +85,7 @@ dotnet stryker --project Heimdall.Infrastructure.csproj -m "**/Keys/AccessTokenV
 dotnet stryker --project Heimdall.Api.csproj -m "**/Endpoints/OAuthFormReader.cs"
 ```
 
-In Infrastructure and Api, only the token and hint validators, the DPoP proof validator, the outbound address guard, and the form reader have unit tests. The integration tests cover the rest. In `Heimdall.AspNetCore`, only `DpopCheck` and the in-memory replay store have unit tests.
+In Infrastructure and Api, only the token and hint validators, the DPoP proof validator, the outbound address guard, and the form reader have unit tests. The integration tests cover the rest. In `Heimdall.AspNetCore`, only `DpopCheck` and the in-memory replay store have unit tests. The tests of its back-channel logout are in the integration project, but they need no Docker.
 
 A surviving mutant shows a rule that no test checks. Write a test that kills it.
 Some mutants change only the timing or the text, and no test can detect them. Mark each one in the code with `// Stryker disable once <mutator> : <reason>`.
