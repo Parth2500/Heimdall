@@ -87,9 +87,11 @@ public class OAuthFormReaderProperties
     [Fact]
     public async Task Any_client_id_and_secret_survive_Basic_encoding()
     {
-        var id = Generators.UnicodeText.Where(s => s.Length > 0);
+        // A NUL character is refused. OAuthFormReaderFindingsTests covers that case.
+        var text = Generators.UnicodeText.Where(s => !s.Contains('\0', StringComparison.Ordinal));
+        var id = text.Where(s => s.Length > 0);
 
-        await Gen.Select(id, Generators.UnicodeText).SampleAsync(async (clientId, secret) =>
+        await Gen.Select(id, text).SampleAsync(async (clientId, secret) =>
         {
             var credentials = FormEncode(clientId) + ":" + FormEncode(secret);
             var header = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials));

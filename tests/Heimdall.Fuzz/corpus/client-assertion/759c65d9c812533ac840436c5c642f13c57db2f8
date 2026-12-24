@@ -1,0 +1,2 @@
+{"alg":"ES256","kid":"ec","t":"JWT"}
+{"iss":"billing","sub":"","j":18}

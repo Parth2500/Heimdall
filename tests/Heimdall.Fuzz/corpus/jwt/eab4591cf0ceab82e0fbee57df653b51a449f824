@@ -1,0 +1,3 @@
+{"alg":"RS256","typ":"at+jwt","kid":"k1"}
+{"iss":"m","sub":"u","aud":"api","client_id":"cpa","exp":1800000300,"iat":18000000000000000001
+}

@@ -60,7 +60,11 @@ public sealed class UserAuthenticator
         ArgumentNullException.ThrowIfNull(context);
 
         // Malformed input is refused before the hash and is not audited: it reveals nothing about any account.
-        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password) || PasswordPolicy.IsTooLongToHash(password))
+        // PostgreSQL refuses U+0000 in text, so an email with one cannot be looked up.
+        if (string.IsNullOrWhiteSpace(email)
+            || email.Contains('\0', StringComparison.Ordinal)
+            || string.IsNullOrEmpty(password)
+            || PasswordPolicy.IsTooLongToHash(password))
         {
             return LoginResult.Failed;
         }

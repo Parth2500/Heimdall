@@ -21,6 +21,8 @@ This file lists the changes that matter to a client developer or an operator. Th
 - Changed: `Heimdall.AspNetCore` compares the audience exactly. Before, it also accepted the audience with a slash at the end. It accepts only the configured issuer, also when the metadata names another one.
 - Fixed (documents): the ASP.NET Core recipe failed at the PAR endpoint, because it sent the client secret in the form body there.
 - Fixed (browser library): a renewal in progress can no longer bring back a session after `clearSession()` or `logout()`, or replace the user of a new sign-in (#182). `logout()` now drops the tokens in memory before it sends its requests.
+- Fixed: some malformed requests got `500` instead of an OAuth error (#75). They had a NUL character, half of a surrogate pair in a JWT (`"\ud800"`), or only white space in a code, token, or secret. They now get the error of any other malformed value, such as `invalid_request` or `invalid_client`.
+- Added: coverage-guided fuzzing of the parsers (#75), each week in CI. See `docs/development.md`.
 
 #### 2026-12-17
 

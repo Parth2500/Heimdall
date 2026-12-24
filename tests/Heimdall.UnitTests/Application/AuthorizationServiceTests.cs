@@ -250,6 +250,14 @@ public class AuthorizationServiceTests
     }
 
     [Fact]
+    public async Task NUL_in_state_or_nonce_is_refused()
+    {
+        // PostgreSQL refuses U+0000 in text, so a stored request with one ended in a 500 (#75).
+        AssertErrorRedirect(await Authorize(Valid(("state", "a\0b"))), OAuthError.InvalidRequestCode, "NUL character in state", state: null);
+        AssertErrorRedirect(await Authorize(Valid(("nonce", "a\0b"))), OAuthError.InvalidRequestCode, "NUL character in nonce");
+    }
+
+    [Fact]
     public async Task Error_without_state_has_only_error_and_iss()
     {
         AssertErrorRedirect(
