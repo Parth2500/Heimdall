@@ -6,6 +6,10 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-24
+
+- Fixed (browser library): a renewal in progress can no longer bring back a session after `clearSession()` or `logout()`, or replace the user of a new sign-in (#182). `logout()` now drops the tokens in memory before it sends its requests.
+
 #### 2026-12-17
 
 - Fixed (documents): `email_verified` is `true` for a user who entered the sign-up code. Two client pages said that it is always `false`.
