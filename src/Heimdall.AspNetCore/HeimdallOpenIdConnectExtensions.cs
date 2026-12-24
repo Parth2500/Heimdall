@@ -36,6 +36,7 @@ public static class HeimdallOpenIdConnectExtensions
             options.Authority = issuer;
             options.ClientId = clientId;
             options.ClientSecret = clientSecret;
+            options.AutomaticRefreshInterval = TokenChecks.KeyRefresh;
 
             // The handler asks for "openid profile". A client with no "profile" scope would get invalid_scope.
             options.Scope.Clear();

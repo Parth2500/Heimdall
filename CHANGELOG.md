@@ -8,6 +8,8 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 #### 2026-12-24
 
+- Added: `Heimdall.AspNetCore` receives back-channel logouts (#174). `AddHeimdallBackchannelLogout` and `MapHeimdallBackchannelLogout` check the `logout_token` and end the app's cookies of that session, on every server that shares the app's `IDistributedCache`. See [Sign out](docs/integration/sign-out.md#aspnet-core-with-heimdallaspnetcore).
+- Changed: `AddHeimdallOpenIdConnect` reads the signing keys again every 10 minutes, as `AddHeimdallJwtBearer` does. Before, it was 12 hours.
 - Added (operators): backup and restore for the Docker Compose deployment (#187, D102, D103). `backup.sh` writes an encrypted file. `restore.sh` ends every session, token, and code that the backup brings back. See the [guide](docs/backup-restore.md).
 - Added: `Heimdall.AspNetCore` accepts a shared store for used DPoP proofs (#181). An API on more than one server registers an `IDpopReplayStore`, and a proof then works once on all servers together. The default store stays in the memory of one server. See [Validate access tokens](docs/integration/validate-access-tokens.md#aspnet-core-with-heimdallaspnetcore).
 - Added: a Docker Compose deployment for one server behind a Cloudflare Tunnel (`deploy/`, [guide](docs/deploy-cloudflare.md)). It also works without a domain, with a small Worker on a free `workers.dev` address. It runs with Docker or with rootless Podman.

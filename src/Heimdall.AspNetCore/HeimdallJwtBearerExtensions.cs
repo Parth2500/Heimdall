@@ -11,9 +11,6 @@ namespace Heimdall.AspNetCore;
 /// <summary>Sets up an API that accepts Heimdall access tokens (RFC 9068).</summary>
 public static class HeimdallJwtBearerExtensions
 {
-    /// <summary>The <c>max-age</c> that Heimdall sends with its JWKS. The handler's default is 12 hours.</summary>
-    private static readonly TimeSpan KeyRefresh = TimeSpan.FromMinutes(10);
-
     /// <summary>
     /// Adds JWT bearer authentication for one Heimdall tenant. A DPoP-bound token needs the <c>DPoP</c> scheme and a
     /// proof of its key (RFC 9449). A token with no key is a bearer token. An API on more than one server also
@@ -37,7 +34,7 @@ public static class HeimdallJwtBearerExtensions
         builder.AddJwtBearer(options =>
         {
             options.Authority = issuer;
-            options.AutomaticRefreshInterval = KeyRefresh;
+            options.AutomaticRefreshInterval = TokenChecks.KeyRefresh;
             options.TokenValidationParameters.NameClaimType = "sub";
             configure?.Invoke(options);
         });

@@ -245,7 +245,7 @@ Pass `null` as the secret for a public client. For a confidential client, the pa
 
 Your settings cannot change the ID token checks. The package builds new `TokenValidationParameters` and a new `ProtocolValidator` after your settings. It keeps only your claim names, the authentication type, `SaveSigninToken`, and `NonceLifetime`.
 
-The package does not receive back-channel logouts. Your cookie stays valid after a sign-out from another app, until it expires.
+By default, your cookie stays valid after a sign-out from another app, until it expires. To end it at once, [receive back-channel logouts with the package](sign-out.md#aspnet-core-with-heimdallaspnetcore).
 
 ## Passkeys
 

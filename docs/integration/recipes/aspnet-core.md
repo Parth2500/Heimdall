@@ -128,3 +128,5 @@ app.MapPost("/logout", async (HttpContext context) =>
 ```
 
 Use `POST` with antiforgery for your own `/logout`, so another site cannot sign your users out of your app. See [Sign out](../sign-out.md) for what Heimdall ends.
+
+This recipe does not receive back-channel logouts. The [`Heimdall.AspNetCore` package](../sign-out.md#aspnet-core-with-heimdallaspnetcore) does.

@@ -102,7 +102,7 @@ Check it before you act on it:
 2. `iss` is the issuer, and `aud` is your `client_id`.
 3. `iat` is recent, and `exp` has not passed. The token lives 2 minutes.
 4. `events` has the back-channel logout event, and the token has no `nonce`. So no ID token can pass as a logout token.
-5. You have not seen this `jti` before. Keep each `jti` until its `exp`.
+5. You have not seen this `jti` before. Keep each `jti` until its `exp`. You can skip this check when your app keeps the ended `sid` values. Heimdall never uses a `sid` again after its session ends, so a repeated token changes nothing.
 
 Then end every session of your app with this `sid`. The ID token of each sign-in has the same `sid` claim, so store it with your session. Answer `200`. Heimdall reads no response body.
 
@@ -114,6 +114,41 @@ Delivery rules:
 - You can get the same sign-out twice, with two `jti` values. Ending a session that already ended must do nothing.
 - Your endpoint must use `https` on a public address. Heimdall refuses loopback, private, and link-local addresses, except in Development.
 
+### ASP.NET Core with `Heimdall.AspNetCore`
+
+The package has the endpoint and all the checks above. Add one call to the authentication builder, and map the endpoint:
+
+```csharp
+builder.Services
+    .AddAuthentication(options =>
+    {
+        options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
+    })
+    .AddCookie()
+    .AddHeimdallOpenIdConnect("https://acme.example.com", "orders-web", clientSecret)
+    .AddHeimdallBackchannelLogout();
+
+// More than one server: a cache that they share. This example uses Redis.
+builder.Services.AddStackExchangeRedisCache(options => options.Configuration = redis);
+
+var app = builder.Build();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapHeimdallBackchannelLogout(); // POST /backchannel-logout
+```
+
+Register `https://<your app>/backchannel-logout` as the `backchannel_logout_uri` of the client.
+
+The package keeps the `sid` of each ended session in the `IDistributedCache` of your app. The cookie scheme reads the cache on each request of a signed-in user. It refuses and deletes a cookie whose session ended.
+
+- **The cache decides how safe this is.** With no cache of your own, the package uses the memory of one server. A restart then forgets the sign-outs, and an old cookie can work again until it expires. Use a shared cache for more than one server, and for one server that must remember after a restart. Do not let the cache remove entries early. In Redis, set `maxmemory-policy` to `noeviction`.
+- **When the cache does not answer, the request of a signed-in user fails with `500`.** The package does not guess that the session is still valid. Heimdall gets a `500` too, so it sends the sign-out again.
+- **Keep the `sid` claim in your cookie.** The package cannot end a cookie that has no `sid`. If your app builds its own principal, for example with ASP.NET Core Identity, copy the claim.
+- **`ExpireTimeSpan` is the longest life of a cookie with a `sid`.** The package refuses an older cookie, also when a sign-in sets a later `ExpiresUtc`. A sliding renewal starts the time again.
+- **Another scheme name:** pass it, for example `AddHeimdallBackchannelLogout("app")`. The app does not start when the scheme does not exist.
+- **An open connection stays open.** The check runs at the start of a request. A WebSocket or SignalR connection that is already open does not end.
+
 ## Register the URIs
 
 The operator registers these values for your client, with the rules of a redirect URI (absolute, `https`, plain `http` only for a loopback address, no fragment, no wildcard):
@@ -124,5 +159,6 @@ The operator registers these values for your client, with the rules of a redirec
 ## Library support
 
 - `oidc-client-ts` and `angular-auth-oidc-client`: `signoutRedirect()` and `logoff()` read `end_session_endpoint` and send `id_token_hint`.
+- `Heimdall.AspNetCore`: `AddHeimdallBackchannelLogout()` and `MapHeimdallBackchannelLogout()` [receive back-channel logouts](#aspnet-core-with-heimdallaspnetcore).
 - ASP.NET Core: `SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme)` sends the browser to `end_session_endpoint` with `id_token_hint`, when `SaveTokens` is on. See [the ASP.NET Core recipe](recipes/aspnet-core.md).
 - `openid-client` (Node.js): `buildEndSessionUrl(config, { id_token_hint, post_logout_redirect_uri, state })`. See [the Node.js recipe](recipes/node-server.md).

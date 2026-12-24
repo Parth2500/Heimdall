@@ -149,8 +149,9 @@ Today a session has no public identifier, and a token family does not record the
 |---|---|---|
 | Spoofing | An attacker sends a fake `logout_token` to a client to sign users out. | The token is signed with the tenant's key and has `iss`, `aud`, `exp`, and `jti` (D34). The client guide tells the client to check all of them. |
 | Spoofing | A client takes a `logout_token` for an ID token, or the reverse. | `typ` is `logout+jwt`, the token has the logout event and no `nonce`. An ID token has `typ` `JWT`. |
-| Tampering | An attacker replays a captured `logout_token`. | The client refuses a `jti` that it has seen, until `exp`. A replay can only repeat the same sign-out. |
+| Tampering | An attacker replays a captured `logout_token`. | The client refuses a `jti` that it has seen, until `exp`. A replay can only repeat the same sign-out. The .NET package does not store the `jti`. It stores the ended `sid`, and Heimdall never uses a `sid` again after its session ends. |
 | Information disclosure | The `logout_token` reveals more than the client knows. | It has only `sub` and `sid`, which the client already got in the ID token. |
+| Elevation of privilege | The app's cookie keeps working after the sign-out, because its store of ended sessions failed or forgot. | The .NET package refuses a request when the store does not answer. It keeps each `sid` for one cookie lifetime and one hour more, and it refuses an older cookie. A store that loses entries early is a risk of the app. The client guide says so. |
 | Denial of service | A slow or dead client endpoint holds up sign-out or fills the outbox. | Delivery is in a background job with a 5-second timeout and 5 retries, then the row is dropped (D35). The user's request never waits. |
 | Elevation of privilege | Server-side request forgery: a `backchannel_logout_uri` points at an internal service. | An admin approves the URI at registration. Outside Development, Heimdall refuses loopback, private, and link-local addresses at connect time, and follows no redirect (D35). |
 

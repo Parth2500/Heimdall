@@ -3,7 +3,12 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using Heimdall.Application.Audit;
+using Heimdall.Application.Tokens;
 using Heimdall.AspNetCore;
+using Heimdall.Infrastructure.Logout;
+using Heimdall.Infrastructure.Persistence;
+using Heimdall.Infrastructure.Telemetry;
 using Heimdall.IntegrationTests.Api;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -14,8 +19,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -69,7 +76,7 @@ public sealed class AspNetCoreOidcInteropTests
 
         if (package)
         {
-            authentication.AddHeimdallOpenIdConnect(tenant.Issuer, "web-app", secret, Common);
+            authentication.AddHeimdallOpenIdConnect(tenant.Issuer, "web-app", secret, Common).AddHeimdallBackchannelLogout();
         }
         else
         {
@@ -116,6 +123,11 @@ public sealed class AspNetCoreOidcInteropTests
             await context.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/signed-out" });
         });
         app.MapGet("/signed-out", () => Results.Text("signed out"));
+        if (package)
+        {
+            app.MapHeimdallBackchannelLogout();
+        }
+
         await app.StartAsync();
         return app;
     }
@@ -138,6 +150,7 @@ public sealed class AspNetCoreOidcInteropTests
         await heimdall.AddWebClientAsync(
             tenant,
             postLogoutRedirectUris: [RelyingParty + "/signout-callback-oidc"],
+            backchannelLogoutUri: RelyingParty + "/backchannel-logout",
             secret: secret,
             redirectUris: [RelyingParty + "/signin-oidc"]);
         await heimdall.AddUserAsync(tenant, Email, Password);
@@ -380,5 +393,61 @@ public sealed class AspNetCoreOidcInteropTests
 
         using var me = await setup.Browser.MeAsync();
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+    }
+
+    /// <summary>
+    /// The user signs out at Heimdall and not in the app (#174). The delivery job sends the signed logout token, and the
+    /// package reads the keys from the JWKS, ends the session, and refuses the app's cookie.
+    /// </summary>
+    [DockerFact]
+    public async Task Package_ends_the_apps_session_after_a_sign_out_at_heimdall()
+    {
+        await using var setup = await SetUpAsync(package: true);
+        using (var page = await SignInAsync(setup))
+        {
+            Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        }
+
+        // A pass covers every tenant. The rows that other tests left are removed, as in LogoutTests.
+        var services = setup.Heimdall.Services;
+        await using (var db = services.GetRequiredService<PlatformDbContextFactory>().Create())
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM backchannel_logouts WHERE tenant_id <> {setup.Tenant.Tenant.Id}");
+        }
+
+        using (var signOut = await setup.Browser.LogoutAsync())
+        {
+            Assert.True(signOut.IsSuccessStatusCode);
+        }
+
+        // The app does not know yet.
+        using (var before = await setup.RpClient.GetAsync("/protected"))
+        {
+            Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        }
+
+        using var delivery = new BackchannelLogoutDelivery(
+            services.GetRequiredService<PlatformDbContextFactory>(),
+            services.GetRequiredService<ITokenSigner>(),
+            services.GetRequiredService<IIssuerResolver>(),
+            services.GetRequiredService<IAuditLog>(),
+            services.GetRequiredService<HeimdallMetrics>(),
+            new BackchannelLogoutOptions(),
+            setup.Heimdall.Time,
+            NullLogger<BackchannelLogoutDelivery>.Instance,
+            setup.Rp.GetTestServer().CreateHandler());
+        Assert.Equal(new BackchannelPassResult(1, 0, 0), await delivery.RunOnceAsync(CancellationToken.None));
+
+        using var after = await setup.RpClient.GetAsync("/protected");
+        Assert.Equal(HttpStatusCode.Redirect, after.StatusCode);
+
+        // A new sign-in gets a new sid, so it works.
+        using (var login = await setup.Browser.LoginAsync(Email, Password))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        }
+
+        using var again = await SignInAsync(setup);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
     }
 }
