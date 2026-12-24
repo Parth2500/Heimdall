@@ -45,7 +45,7 @@ Rules:
 
 The server never applies migrations. For each release:
 
-1. Back up the database.
+1. Back up the database (see [Backup and restore](#backup-and-restore)).
 2. Run the bundle with the owner connection string:
    ```
    docker run --rm heimdall-migrate --connection "<owner connection string>"
@@ -61,6 +61,13 @@ CI checks the migrations on each pull request:
 - The `rolling-update` job runs the integration tests of the base branch against the new migrations (`tools/ci/rolling-update.sh <base commit>`). It covers only what those tests use. It does not cover data that an existing database already holds.
 
 A new tenant-owned table needs the grants and the row-level security policies in its migration. A test (`RowLevelSecurityTests`) fails the build when a tenant-owned table has no policy.
+
+## Backup and restore
+
+The guide is [Back up and restore Heimdall](backup-restore.md). Two rules hold on every platform:
+
+- Keep the backups and the files that open the keys in different places (D103).
+- After a restore, run [`after-restore.sql`](../deploy/postgres/after-restore.sql) before a server starts (D102). Without it, ended sessions and used refresh tokens work again.
 
 ## Admin commands
 

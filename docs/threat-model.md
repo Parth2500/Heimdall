@@ -593,6 +593,24 @@ Boundary: the operator and the database (B3). The commands are in the [operation
 | Elevation of privilege | A disabled user keeps an access token that a resource server checks offline. | Accepted: the token works there until it expires, 5 minutes by default. `/userinfo`, `/introspect`, and a refresh refuse the user at once. |
 | Elevation of privilege | An `/authorize` request that read the user before the disable inserts its code after it (milliseconds). | The code can give one access token, and its family can never refresh, because a refresh checks the user. The operator can run `disable-user` again to end it. |
 
+## Backup and restore (issue #187)
+
+Boundary: the operator, the database (B3), and the place that stores the backups. The procedure is in [Back up and restore Heimdall](backup-restore.md).
+
+| ID | Decision | Reason |
+|---|---|---|
+| D102 | A restored database gives no access that existed before. Before a server starts on it, one transaction ends every session, revokes every token family, deletes every unused code and unfinished flow, queues the back-channel logouts, and writes the audit event `database.restored`. | The backup does not know which sessions ended and which refresh tokens were used after it. A used refresh token would work again, and Heimdall would not detect the reuse. A new sign-in is a small cost. |
+| D103 | A backup file is encrypted to a public key. The private key is not on the server. The files that open the signing keys and the key ring are never in the backup. | An attacker needs two places: the backup with its private key, and the secrets of the server. A stolen server does not open the older backups. |
+
+| STRIDE | Threat | Mitigation |
+|---|---|---|
+| Information disclosure | An attacker copies a backup from the disk or the place that stores it. | The file is encrypted (D103). The plain dump never touches the disk. The dump itself holds only hashes of passwords and tokens (D3), and encrypted keys. |
+| Elevation of privilege | An attacker holds a session cookie or a refresh token that was ended after the backup. The attacker waits for a restore. | D102. `restore.sh` does it before the database gets its real name, so a failed script leaves no open database behind. |
+| Elevation of privilege | A restore brings back a removed signing key, an old password, or a leaked client secret. | The script cannot know these changes. The guide lists them, and the operator repeats them before the server starts. |
+| Spoofing | A used client assertion or DPoP proof works again, because its replay row is not in the backup. | The operator waits until the backup is 10 minutes old. Each one has expired by then. |
+| Tampering | An attacker writes a false backup. The public key gives secrecy and no proof of origin. | Accepted. Only the operator restores a file. The operator must control who can write to the place that stores the backups. |
+| Denial of service | The disk fails, or a backup cannot be opened. | The operator copies the files to another machine and tests a restore. CI runs both scripts when the deployment files change. |
+
 ## Health endpoints
 
 Boundary: the orchestrator inside the deployment. `/health/live` and `/health/ready` run before tenant resolution and before the HTTPS check, because a probe calls the container IP over plain HTTP.
