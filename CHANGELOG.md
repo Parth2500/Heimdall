@@ -8,6 +8,7 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 #### 2026-12-24
 
+- Added: a Docker Compose deployment for one server behind a Cloudflare Tunnel (`deploy/`, [guide](docs/deploy-cloudflare.md)). Heimdall still needs a production key store (#34) before it starts there.
 - Fixed (browser library): a renewal in progress can no longer bring back a session after `clearSession()` or `logout()`, or replace the user of a new sign-in (#182). `logout()` now drops the tokens in memory before it sends its requests.
 
 #### 2026-12-17

@@ -42,3 +42,4 @@ A decision record keeps the history. Each record is one change to a decision: wh
 | [DR-025](025-demo-uses-the-client-library.md) | 2026-12-16 | The demo SPA uses the Heimdall client library (#42) |
 | [DR-026](026-demo-spa-audience.md) | 2026-12-16 | The demo SPA has the sample API as its audience (#43) |
 | [DR-027](027-challenge-and-stuffing-alert-later.md) | 2026-12-17 | The sign-in challenge and the stuffing alert are later work |
+| [DR-028](028-own-server-behind-cloudflare.md) | 2026-12-24 | Heimdall runs on one server behind a Cloudflare Tunnel |
