@@ -30,6 +30,39 @@ CsCheck_Seed=<seed> dotnet test tests/Heimdall.UnitTests --filter "FullyQualifie
 ```
 Add each failure as an example test too, so that it stays tested.
 
+### Fuzzing
+
+`tests/Heimdall.Fuzz` has one harness for each parser that reads bytes from an attacker. The harnesses use SharpFuzz and libFuzzer, which change the inputs toward code that no earlier input reached. The property tests use random inputs, so they can miss that code.
+
+| Target | Code under test |
+|---|---|
+| `jwt` | `Jws`, `TenantJwsVerifier`, `AccessTokenValidator`, `IdTokenHintValidator` |
+| `dpop-proof` | `DpopProofValidator` |
+| `client-assertion` | `ClientAssertionValidator` |
+| `oauth-form` | `OAuthFormReader`, which has the form rules of `/token`, `/revoke`, `/par`, and `/introspect`, and the parsers of the parameter values |
+| `public-jwk` | `PublicJwk` |
+
+A parser must return a result for every input. An exception, a run of more than 5 seconds, or an allocation of more than 4 MiB for one input is a finding. The harness signs the JWT inputs, because a fuzzer cannot make a valid signature.
+
+To fuzz one parser for 60 seconds on Linux, install clang with its libFuzzer runtime, then run the script:
+```
+sudo apt-get install clang libclang-rt-dev
+tests/Heimdall.Fuzz/run.sh oauth-form 60
+```
+
+The script writes new inputs and findings to `.local/fuzz`. The committed inputs are in `tests/Heimdall.Fuzz/corpus`. `Program.cs` and the summary of each target describe the input format.
+
+When the fuzzer finds an input:
+1. Run the input again. This needs no clang:
+   ```
+   dotnet run --project tests/Heimdall.Fuzz -- oauth-form .local/fuzz/oauth-form/findings/<file>
+   ```
+2. Write a unit test that fails with this input.
+3. Correct the parser.
+4. Add the input to the corpus.
+
+The workflow `fuzz.yml` runs each harness for 20 minutes each week, and for one minute on a pull request that changes a parser. Its log is public, and it prints each finding.
+
 ### Mutation testing
 
 Stryker.NET is a local tool. It mutates one project and runs the unit tests against each mutant.

@@ -117,6 +117,7 @@ public class UserAuthenticatorTests
     [Theory]
     [InlineData(null, Password)]
     [InlineData(" ", Password)]
+    [InlineData("alice\0@example.com", Password)]
     [InlineData("alice@example.com", null)]
     [InlineData("alice@example.com", "")]
     public async Task Missing_input_fails_without_a_hash_or_an_audit_event(string? email, string? password)

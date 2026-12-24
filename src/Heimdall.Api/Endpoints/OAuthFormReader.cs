@@ -69,7 +69,7 @@ internal static class OAuthFormReader
         }
         catch (InvalidDataException)
         {
-            // Over a limit, or a NUL character in a key or value, which ASP.NET Core refuses.
+            // Over a limit, or a "%00" in a key or value, which ASP.NET Core refuses.
             return OAuthForm.Fail(OAuthError.InvalidRequest("form malformed or over limits"));
         }
         catch (BadHttpRequestException)
@@ -81,6 +81,13 @@ internal static class OAuthFormReader
         if (form.Any(p => p.Value.Count > 1))
         {
             return OAuthForm.Fail(OAuthError.InvalidRequest("repeated parameter"));
+        }
+
+        // ASP.NET Core refuses "%00" but not a raw NUL byte. PostgreSQL refuses U+0000 in text, so a value that Heimdall
+        // stores would make the request fail with a 500.
+        if (form.Any(p => HasNul(p.Key) || HasNul(p.Value.ToString())))
+        {
+            return OAuthForm.Fail(OAuthError.InvalidRequest("NUL character in the form"));
         }
 
         // D10: confidential clients use client_secret_basic only. A secret in the body is another method.
@@ -201,8 +208,20 @@ internal static class OAuthFormReader
             return BasicCredentials.Fail(OAuthError.InvalidClient("Basic credentials have no client ID"));
         }
 
-        return new BasicCredentials(FormDecode(decoded[..colon]), FormDecode(decoded[(colon + 1)..]), null);
+        var clientId = FormDecode(decoded[..colon]);
+        var clientSecret = FormDecode(decoded[(colon + 1)..]);
+
+        // The audit log stores the client ID of a refused request, and PostgreSQL refuses U+0000 in text. RFC 6749,
+        // appendix A allows no control character in either value.
+        if (HasNul(clientId) || HasNul(clientSecret))
+        {
+            return BasicCredentials.Fail(OAuthError.InvalidClient("NUL character in the Basic credentials"));
+        }
+
+        return new BasicCredentials(clientId, clientSecret, null);
     }
+
+    private static bool HasNul(string value) => value.Contains('\0', StringComparison.Ordinal);
 
     // application/x-www-form-urlencoded: '+' is a space, then percent-decoding.
     private static string FormDecode(string value) => Uri.UnescapeDataString(value.Replace('+', ' '));

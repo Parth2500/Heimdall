@@ -6,6 +6,11 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 ### Phase 3: Breadth
 
+#### 2026-12-24
+
+- Fixed: some malformed requests got `500` instead of an OAuth error (#75). They had a NUL character, half of a surrogate pair in a JWT (`"\ud800"`), or only white space in a code, token, or secret. They now get the error of any other malformed value, such as `invalid_request` or `invalid_client`.
+- Added: coverage-guided fuzzing of the parsers (#75), each week in CI. See `docs/development.md`.
+
 #### 2026-12-17
 
 - Fixed (documents): `email_verified` is `true` for a user who entered the sign-up code. Two client pages said that it is always `false`.

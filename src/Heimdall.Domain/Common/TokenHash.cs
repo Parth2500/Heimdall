@@ -16,9 +16,17 @@ public readonly struct TokenHash : IEquatable<TokenHash>
     private TokenHash(byte[] bytes) => _bytes = bytes;
 
     /// <summary>Hashes a high-entropy random value. Do not use it for user passwords (use Argon2id).</summary>
+    /// <remarks>
+    /// The value can come from a request, so white space is a value like any other: it hashes, and it matches nothing.
+    /// Only an empty value is an error of the caller.
+    /// </remarks>
     public static TokenHash Compute(string secret)
     {
-        Guard.NotBlank(secret, nameof(secret));
+        if (string.IsNullOrEmpty(secret))
+        {
+            throw new DomainException("secret must not be empty.");
+        }
+
         return new TokenHash(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
     }
 

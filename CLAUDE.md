@@ -38,6 +38,7 @@ src/Heimdall.AspNetCore      package for .NET apps that use Heimdall (#43; refs 
 samples/Heimdall.SampleApi   small API that trusts Heimdall tokens (development only)
 tests/Heimdall.UnitTests          no database
 tests/Heimdall.IntegrationTests   PostgreSQL via Testcontainers; skipped without Docker, required in CI
+tests/Heimdall.Fuzz               fuzz harnesses for the parsers (SharpFuzz, libFuzzer; not run by `dotnet test`)
 docs/threat-model.md         Phase 0 deliverable
 docs/schema-design.md        Phase 0 deliverable (schema, atomic SQL, constraints)
 docs/domain-model.md         Rules that each Domain entity enforces. Update it with each Domain change.

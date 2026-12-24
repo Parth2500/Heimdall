@@ -1,0 +1,2 @@
+{"alg":"RS256","typ":"JWT","kid":"k1"}
+{"iss":"s:xamm","sub":"u","aud":"a","sid":"AAAA!AAAAAAAAAAAAAAAAI"}

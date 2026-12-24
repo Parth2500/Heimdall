@@ -1,0 +1,2 @@
+{"alg":"RS256","typ":"at+jwt","kid":"k1"}
+{"iss":"htacme.example.co+m","sub":"u","aud":"api","client_id":"spa","exp":18000,"scope":"openid","cnf":"1800001"}
