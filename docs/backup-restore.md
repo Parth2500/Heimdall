@@ -62,6 +62,12 @@ ExecStart=%h/Heimdall/deploy/backup.sh
 ExecStart=find backups -name heimdall-*.dump.age -mtime +30 -delete
 ```
 
+With rootless Podman, add this line to `[Service]`, because the timer does not read the settings of your shell:
+
+```
+Environment=DOCKER_HOST=unix://%t/podman/podman.sock
+```
+
 `heimdall-backup.timer`:
 
 ```

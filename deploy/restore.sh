@@ -13,7 +13,9 @@ cd "$(dirname "$0")"
 
 sql() { docker compose exec -T postgres psql -U postgres -X -q -At -v ON_ERROR_STOP=1 "$@"; }
 
-if [ -n "$(docker compose ps -q --status running --status restarting heimdall)" ]; then
+# A separate assignment, so that a failure of docker stops the script.
+running=$(docker compose ps -q --status running --status restarting heimdall)
+if [ -n "$running" ]; then
   echo "The server runs. Stop it first: docker compose stop heimdall" >&2
   exit 1
 fi
