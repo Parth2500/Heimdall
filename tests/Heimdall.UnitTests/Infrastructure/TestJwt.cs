@@ -43,6 +43,9 @@ internal sealed class FakeKeyCache : ISigningKeyCache
         return ValueTask.FromResult(Keys.TryGetValue(tenantId, out var keys) ? keys : []);
     }
 
+    public ValueTask<IReadOnlyList<RsaPublicJwk>> GetPublishedKeysOrLastGoodAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public void Invalidate(Guid tenantId)
     {
     }

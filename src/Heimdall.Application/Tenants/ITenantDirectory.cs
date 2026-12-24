@@ -12,6 +12,12 @@ public interface ITenantDirectory
     /// <remarks>Treat the returned tenant as read-only. Other requests share the same instance.</remarks>
     ValueTask<Tenant?> FindByHostAsync(string host, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Same as <see cref="FindByHostAsync"/>, but when the tenants do not load, it uses the last good ones, up to
+    /// <see cref="Keys.SigningKeyOptions.LastGoodLimit"/> (D96). Only discovery and the JWKS use it.
+    /// </summary>
+    ValueTask<Tenant?> FindByHostOrLastGoodAsync(string host, CancellationToken cancellationToken);
+
     /// <summary>Drops the host map on this server. The next lookup loads it again.</summary>
     void Invalidate();
 }

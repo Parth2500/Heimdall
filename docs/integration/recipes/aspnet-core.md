@@ -2,7 +2,7 @@
 
 [Documentation home](../../documentation.md)
 
-> **Status: the OpenID Connect part is tested.** Heimdall's integration tests run the Microsoft OpenID Connect handler against Heimdall: sign-in with and without PAR, the saved refresh token, and RP-initiated logout (`AspNetCoreOidcInteropTests`). The plain `JwtBearer` example is not tested yet. Test it before you depend on it, and report any change that it needs. The integration tests do cover `AddHeimdallJwtBearer` of the `Heimdall.AspNetCore` package.
+> **Status: the OpenID Connect part is tested.** Heimdall's integration tests run the Microsoft OpenID Connect handler against Heimdall: sign-in with and without PAR, as a public client and with a client secret, the saved refresh token, and RP-initiated logout (`AspNetCoreOidcInteropTests`). The plain `JwtBearer` example is not tested yet. Test it before you depend on it, and report any change that it needs. The integration tests do cover `AddHeimdallJwtBearer` of the `Heimdall.AspNetCore` package.
 
 This recipe connects an ASP.NET Core server app to Heimdall as a confidential client. It uses `Microsoft.AspNetCore.Authentication.OpenIdConnect`.
 
@@ -25,7 +25,7 @@ Three of the handler's defaults do not match Heimdall. Each one makes the sign-i
 |---|---|---|
 | `ResponseMode = "form_post"` | Heimdall supports `query` only. It refuses `form_post` with `invalid_request`. | Set `ResponseMode = "query"`. |
 | `PushedAuthorizationBehavior` (.NET 9 and later) | The default, `UseIfAvailable`, pushes the request to `/oauth/v1/par`, because discovery lists it. This works, and the interop tests cover it. | Keep the default. Use `Require` when the operator sets `require_pushed_authorization_requests`. |
-| The client secret goes in the form body (`client_secret_post`) | Heimdall supports `client_secret_basic` and `private_key_jwt`, not `client_secret_post`. It refuses a secret in the body with `invalid_request`. | Remove the secret from the body, and send it in the `Authorization` header from a backchannel handler. |
+| The client secret goes in the form body (`client_secret_post`) | Heimdall supports `client_secret_basic` and `private_key_jwt`, not `client_secret_post`. It refuses a secret in the body with `invalid_request`, at `/oauth/v1/par` and at `/oauth/v1/token`. | Move the secret from the body to the `Authorization` header in a backchannel handler. |
 | `MapInboundClaims = true` | The handler renames `sub` and other claims. | Set `MapInboundClaims = false`. |
 
 ## Configuration
@@ -71,47 +71,45 @@ builder.Services
         options.GetClaimsFromUserInfoEndpoint = true;
         options.ClaimActions.MapUniqueJsonKey("email", "email");
 
-        // Take the secret out of the form body. The handler below sends it as HTTP Basic.
-        options.Events.OnAuthorizationCodeReceived = context =>
-        {
-            context.TokenEndpointRequest!.ClientSecret = null;
-            return Task.CompletedTask;
-        };
-
-        options.BackchannelHttpHandler = new HeimdallBasicAuthHandler(clientId, clientSecret)
+        // Moves the secret from the form body to the Authorization header.
+        options.BackchannelHttpHandler = new HeimdallBasicAuthHandler
         {
             InnerHandler = new HttpClientHandler(),
         };
     });
 ```
 
-The handler that adds the `Authorization` header:
+The backchannel handler:
 
 ```csharp
 using System.Net.Http.Headers;
 using System.Text;
+using Microsoft.AspNetCore.WebUtilities;
 
-/// <summary>Sends the client secret to the token endpoint as HTTP Basic (client_secret_basic), never in the body.</summary>
-sealed class HeimdallBasicAuthHandler(string clientId, string clientSecret) : DelegatingHandler
+/// <summary>Sends the client secret as HTTP Basic (client_secret_basic), never in the body. It covers /par and /token.</summary>
+sealed class HeimdallBasicAuthHandler : DelegatingHandler
 {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath == "/oauth/v1/token")
+        if (request.Content is FormUrlEncodedContent body)
         {
-            // RFC 6749, section 2.3.1: form-urlencode the ID and the secret, join them with a colon, then base64-encode.
-            var credentials = $"{Uri.EscapeDataString(clientId)}:{Uri.EscapeDataString(clientSecret)}";
-            request.Headers.Authorization = new AuthenticationHeaderValue(
-                "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials)));
+            var form = QueryHelpers.ParseQuery(await body.ReadAsStringAsync(cancellationToken));
+            if (form.Remove("client_secret", out var secret))
+            {
+                // RFC 6749, section 2.3.1: form-urlencode the ID and the secret, join them with a colon, then base64-encode.
+                var credentials = $"{Uri.EscapeDataString(form["client_id"].ToString())}:{Uri.EscapeDataString(secret.ToString())}";
+                request.Headers.Authorization = new AuthenticationHeaderValue(
+                    "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials)));
+                request.Content = new FormUrlEncodedContent(form.Select(p => KeyValuePair.Create(p.Key, p.Value.ToString())));
+            }
         }
 
-        return base.SendAsync(request, cancellationToken);
+        return await base.SendAsync(request, cancellationToken);
     }
 }
 ```
 
-The handler sends its own request headers. It does not change the shared `HttpClient`, so concurrent sign-ins are safe.
-
-This part is the least certain. Test that the token request has an `Authorization: Basic` header and no `client_secret` in the body.
+The handler changes one request at a time. It does not change the shared `HttpClient`, so concurrent sign-ins are safe. It sends the secret only where the OpenID Connect handler already sent it. Discovery and JWKS requests never carry it.
 
 ## What the handler checks for you
 

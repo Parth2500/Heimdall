@@ -147,6 +147,10 @@ builder.Services.AddSingleton<IKeyMaterialStore>(provider =>
     return new DevelopmentKeyFile(Path.Combine(environment.ContentRootPath, path));
 });
 
+// D91: one key ring for all servers, so each server accepts the antiforgery tokens and sealed values of the others.
+// See the certificate check after Build.
+var keyRingIsEncrypted = builder.Services.AddHeimdallDataProtection(builder.Configuration);
+
 // Antiforgery for the login API. Angular's HttpClient reads the request token cookie and sends the header.
 builder.Services.AddAntiforgery(options =>
 {
@@ -204,7 +208,7 @@ builder.Services.AddOptions<BreachCheckOptions>()
     .Bind(builder.Configuration.GetSection(BreachCheckOptions.SectionName))
     .Validate(options => options.Validate().Count == 0, "Invalid settings in " + BreachCheckOptions.SectionName + ".")
     .ValidateOnStart();
-if (builder.Configuration.GetValue($"{BreachCheckOptions.SectionName}:Enabled", true))
+if (builder.Configuration.GetValue($"{BreachCheckOptions.SectionName}:Enabled", new BreachCheckOptions().Enabled))
 {
     builder.Services.AddHttpClient<IBreachedPasswordCheck, HibpBreachedPasswordCheck>(client => client.DefaultRequestHeaders.UserAgent.ParseAdd("Heimdall"));
 }
@@ -255,6 +259,13 @@ if (args.Length > 0 && args[0] == "remove-key")
     return await RemoveCompromisedKeyAsync(app, args);
 }
 
+// D91: only a server needs the key ring. The commands above run without the certificate.
+if (!keyRingIsEncrypted && !app.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException(
+        "Heimdall:DataProtection:CertificatePath is not set. Outside Development, the Data Protection keys must be encrypted.");
+}
+
 // First: every later step (HTTPS check, audit source IP) must see the client, not the proxy. Only configured proxies
 // are trusted. Without any, forwarded headers are ignored.
 var proxies = app.Services.GetRequiredService<IOptions<ProxyOptions>>().Value;
@@ -296,8 +307,8 @@ app.MapPost(TokenEndpoint.Path, TokenEndpoint.HandleAsync);
 app.MapPost(RevokeEndpoint.Path, RevokeEndpoint.HandleAsync);
 app.MapPost(IntrospectionEndpoint.Path, IntrospectionEndpoint.HandleAsync);
 app.MapPost(PushedAuthorizationEndpoint.Path, PushedAuthorizationEndpoint.HandleAsync);
-app.MapGet(WellKnownEndpoints.DiscoveryPath, WellKnownEndpoints.DiscoveryAsync);
-app.MapGet(WellKnownEndpoints.JwksPath, WellKnownEndpoints.JwksAsync);
+app.MapGet(WellKnownEndpoints.DiscoveryPath, WellKnownEndpoints.DiscoveryAsync).WithMetadata(new LastGoodTenantAttribute());
+app.MapGet(WellKnownEndpoints.JwksPath, WellKnownEndpoints.JwksAsync).WithMetadata(new LastGoodTenantAttribute());
 SessionEndpoints.Map(app);
 AuthorizeEndpoint.Map(app);
 LogoutEndpoint.Map(app);

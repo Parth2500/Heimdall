@@ -10,6 +10,13 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 - Added: admin commands for operators (#186, D92 to D95): `create-tenant`, `register-client`, `rotate-secret`, `disable-user`, and `enable-user`. Each one writes an audit event in the same transaction. See the [operations runbook](docs/operations.md#admin-commands).
 - Changed: an unknown command name stops the program with exit code 2. Before, it started a server.
+- Added: all servers share one Data Protection key ring in the database (#68, D91). A sign-in page or a sign-out from one server now works at another server and after a restart. Any server can send the emails of the outbox. The migration `AddDataProtectionKeys` creates the table.
+- Changed (operators): outside Development, a server does not start without `Heimdall:DataProtection:CertificatePath`. `ConnectionStrings:HeimdallPlatform` is now also needed for sign-in. See "Data Protection key ring" in the [runbook](docs/operations.md). During the update to this version, open sign-in pages must load again, and emails that wait in the outbox are dropped.
+- Fixed: the JWKS and discovery failed when the database was down for longer than one minute. They now keep the last good keys and tenants for at most 1 hour (#76, D96). Token issuance still fails. Operators: `Heimdall:SigningKeys:LastGoodLimit`.
+- Fixed: `Heimdall.AspNetCore` with a client secret failed to sign in with `invalid_request`. The package now sends the secret in the `Authorization` header, to the PAR endpoint and to the token endpoint.
+- Security: the settings of an app can no longer replace the token checks of `Heimdall.AspNetCore` (#182). Before, a validator delegate or a signing key on `TokenValidationParameters` replaced a check. An outside caller could not do this.
+- Changed: `Heimdall.AspNetCore` compares the audience exactly. Before, it also accepted the audience with a slash at the end. It accepts only the configured issuer, also when the metadata names another one.
+- Fixed (documents): the ASP.NET Core recipe failed at the PAR endpoint, because it sent the client secret in the form body there.
 - Fixed (browser library): a renewal in progress can no longer bring back a session after `clearSession()` or `logout()`, or replace the user of a new sign-in (#182). `logout()` now drops the tokens in memory before it sends its requests.
 
 #### 2026-12-17

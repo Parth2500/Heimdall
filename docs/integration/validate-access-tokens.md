@@ -181,4 +181,8 @@ The package keeps used proofs in the memory of one server. On more than one serv
 
 The package compares `htu` with the scheme and host of the request. Behind a proxy, set up forwarded headers for your proxy only. Without them, the package refuses every proof.
 
-You can pass more `JwtBearerOptions` settings in a third argument. That argument cannot change the token checks. A token without the scope gets `403` with `insufficient_scope`.
+You can pass more `JwtBearerOptions` settings in a third argument. That argument cannot change checks 1 to 7 and 9. The package builds new `TokenValidationParameters` after your settings. It copies only the claim names, the authentication type, and `SaveSigninToken` from yours. It drops every other member, for example a validator delegate or a signing key.
+
+Your settings can still change where the keys come from: `MetadataAddress`, `Configuration`, `ConfigurationManager`, and the back channel. Point them only at your Heimdall tenant. The issuer check does not follow them. An event handler that signs in the request itself, for example with `context.Success()`, skips the checks.
+
+A token without the scope gets `403` with `insufficient_scope`.
