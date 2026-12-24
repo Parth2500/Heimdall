@@ -1,3 +1,5 @@
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Networks;
 using Heimdall.Application;
 using Heimdall.Application.Keys;
 using Heimdall.Infrastructure;
@@ -16,6 +18,13 @@ namespace Heimdall.IntegrationTests;
 public sealed class PostgresFixture : IAsyncLifetime
 {
     private PostgreSqlContainer? _container;
+    private INetwork? _network;
+
+    /// <summary>The network of the container, so that a proxy container can stand in front of it.</summary>
+    public INetwork Network => _network ?? throw new InvalidOperationException("Docker is not available.");
+
+    /// <summary>The host name of PostgreSQL in <see cref="Network"/>.</summary>
+    public const string NetworkAlias = "postgres";
 
     /// <summary>One development key file for the whole run, in a temporary folder.</summary>
     public string KeyFilePath { get; } =
@@ -45,7 +54,8 @@ public sealed class PostgresFixture : IAsyncLifetime
             return;
         }
 
-        _container = new PostgreSqlBuilder("postgres:17").Build();
+        _network = new NetworkBuilder().Build();
+        _container = new PostgreSqlBuilder("postgres:17").WithNetwork(_network).WithNetworkAliases(NetworkAlias).Build();
         await _container.StartAsync();
 
         // The migrations run as the owner and create the group roles. The login roles are per environment, as in
@@ -80,6 +90,11 @@ public sealed class PostgresFixture : IAsyncLifetime
         if (_container is not null)
         {
             await _container.DisposeAsync();
+        }
+
+        if (_network is not null)
+        {
+            await _network.DisposeAsync();
         }
 
         var directory = Path.GetDirectoryName(KeyFilePath)!;

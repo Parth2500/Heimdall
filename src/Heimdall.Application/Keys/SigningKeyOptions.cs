@@ -14,6 +14,13 @@ public sealed class SigningKeyOptions
     /// </summary>
     public TimeSpan ServerCacheLifetime { get; set; } = TimeSpan.FromMinutes(1);
 
+    /// <summary>
+    /// When the database does not answer, the JWKS and discovery keep the last good keys and tenants until they are this
+    /// old (D96). So a key that <c>remove-key</c> took out stays in the JWKS of a server without a database for at most
+    /// this time. Zero turns it off.
+    /// </summary>
+    public TimeSpan LastGoodLimit { get; set; } = TimeSpan.FromHours(1);
+
     /// <summary>How often the activation job looks for pending keys whose wait has ended.</summary>
     public TimeSpan ActivationCheckInterval { get; set; } = TimeSpan.FromSeconds(30);
 
@@ -45,6 +52,11 @@ public sealed class SigningKeyOptions
         if (ServerCacheLifetime <= TimeSpan.Zero)
         {
             errors.Add($"{nameof(ServerCacheLifetime)}: the value must be greater than zero.");
+        }
+
+        if (LastGoodLimit < TimeSpan.Zero || LastGoodLimit > TimeSpan.FromDays(1))
+        {
+            errors.Add($"{nameof(LastGoodLimit)}: the value must be from zero to one day.");
         }
 
         if (ActivationCheckInterval <= TimeSpan.Zero)
