@@ -8,6 +8,7 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 #### 2026-12-24
 
+- Added: `Heimdall.AspNetCore` accepts a shared store for used DPoP proofs (#181). An API on more than one server registers an `IDpopReplayStore`, and a proof then works once on all servers together. The default store stays in the memory of one server. See [Validate access tokens](docs/integration/validate-access-tokens.md#aspnet-core-with-heimdallaspnetcore).
 - Added: a Docker Compose deployment for one server behind a Cloudflare Tunnel (`deploy/`, [guide](docs/deploy-cloudflare.md)). It also works without a domain, with a small Worker on a free `workers.dev` address. It runs with Docker or with rootless Podman.
 - Added: a production key store (#34, D97). Heimdall encrypts the signing keys in the database with a master key from a file. Outside Development, set `Heimdall:KeyStore:MasterKeyPath`. Run the migration `WidenPrivateKeyRef` first.
 - Added: admin commands for operators (#186, D92 to D95): `create-tenant`, `register-client`, `rotate-secret`, `disable-user`, and `enable-user`. Each one writes an audit event in the same transaction. See the [operations runbook](docs/operations.md#admin-commands).

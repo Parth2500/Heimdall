@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Heimdall.AspNetCore;
@@ -34,11 +36,12 @@ public sealed class HeimdallJwtBearerTests : IDisposable
 
     public void Dispose() => _rsa.Dispose();
 
-    private static async Task<WebApplication> StartApiAsync(string issuer, Action<JwtBearerOptions> configure)
+    private static async Task<WebApplication> StartApiAsync(string issuer, Action<JwtBearerOptions> configure, Action<IServiceCollection>? services = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddHeimdallJwtBearer(issuer, Audience, configure);
+        services?.Invoke(builder.Services);
         builder.Services.AddAuthorizationBuilder()
             .AddPolicy("read", policy => policy.RequireScope("invoices.read"))
             .AddPolicy("write", policy => policy.RequireScope("invoices.read", "invoices.write"));
@@ -52,13 +55,13 @@ public sealed class HeimdallJwtBearerTests : IDisposable
         return app;
     }
 
-    private Task<WebApplication> StartApiWithLocalKeyAsync(Action<JwtBearerOptions>? more = null) => StartApiAsync(Issuer, options =>
+    private Task<WebApplication> StartApiWithLocalKeyAsync(Action<JwtBearerOptions>? more = null, Action<IServiceCollection>? services = null) => StartApiAsync(Issuer, options =>
     {
         var configuration = new OpenIdConnectConfiguration { Issuer = Issuer };
         configuration.SigningKeys.Add(new RsaSecurityKey(_rsa) { KeyId = "k1" });
         options.Configuration = configuration;
         more?.Invoke(options);
-    });
+    }, services);
 
     private string Token(
         string issuer = Issuer,
@@ -284,6 +287,76 @@ public sealed class HeimdallJwtBearerTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
         Assert.Contains("DPoP algs=", replay.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+    }
+
+    private sealed class SharedStore : IDpopReplayStore
+    {
+        private readonly ConcurrentDictionary<string, TimeSpan> _used = new();
+
+        public ICollection<TimeSpan> Lifetimes => _used.Values;
+
+        public Task<bool> TryUseAsync(string proofId, TimeSpan lifetime, CancellationToken cancellationToken) =>
+            Task.FromResult(_used.TryAdd(proofId, lifetime));
+    }
+
+    private sealed class FailingStore(Exception failure) : IDpopReplayStore
+    {
+        public Task<bool> TryUseAsync(string proofId, TimeSpan lifetime, CancellationToken cancellationToken) =>
+            Task.FromException<bool>(failure);
+    }
+
+    [Fact]
+    public async Task Servers_with_a_shared_store_accept_a_proof_once_together()
+    {
+        var store = new SharedStore();
+        // Scoped, because a store on a DbContext is scoped.
+        void Share(IServiceCollection services) => services.AddScoped<IDpopReplayStore>(_ => store);
+        await using var one = await StartApiWithLocalKeyAsync(services: Share);
+        await using var two = await StartApiWithLocalKeyAsync(services: Share);
+        using var key = new ClientKey();
+        var token = BoundToken(key);
+        var proof = key.Proof("http://localhost/read", DateTimeOffset.UtcNow, htm: "GET", accessToken: token);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => SendBoundAsync(i % 2 == 0 ? one : two, token, proof)));
+
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Equal(19, responses.Count(response => response.StatusCode == HttpStatusCode.Unauthorized));
+
+        // A proof with an iat 60 seconds ahead works until 121 seconds pass.
+        Assert.True(Assert.Single(store.Lifetimes) >= TimeSpan.FromSeconds(121));
+        Array.ForEach(responses, response => response.Dispose());
+    }
+
+    /// <summary>The second exception type is one that the proof parser handles. It must not become "bad proof".</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_failed_store_fails_the_request_and_not_the_token(bool invalidOperation, bool cannotStart)
+    {
+        Exception failure = invalidOperation ? new InvalidOperationException("store down") : new TimeoutException("store down");
+        await using var api = await StartApiWithLocalKeyAsync(
+            // The caller's event cannot accept the request.
+            options => options.Events = new JwtBearerEvents
+            {
+                OnAuthenticationFailed = context =>
+                {
+                    context.Principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("scope", "invoices.read")], "test"));
+                    context.Success();
+                    return Task.CompletedTask;
+                },
+            },
+            // A store that connects when it is created, as in the client guide, can fail there.
+            services => services.AddSingleton<IDpopReplayStore>(_ => cannotStart ? throw failure : new FailingStore(failure)));
+        using var key = new ClientKey();
+        var token = BoundToken(key);
+        var proof = key.Proof("http://localhost/read", DateTimeOffset.UtcNow, htm: "GET", accessToken: token);
+
+        using var response = await SendBoundAsync(api, token, proof);
+
+        // The error page of Development names the exception.
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Contains(failure.GetType().Name + ": store down", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [Theory]
