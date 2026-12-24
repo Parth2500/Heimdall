@@ -60,6 +60,9 @@ public sealed class HeimdallDbContext : DbContext
 
     public DbSet<WebAuthnChallenge> WebAuthnChallenges => Set<WebAuthnChallenge>();
 
+    /// <summary>A platform table with no tenant (D91). Only the platform role has rights on it.</summary>
+    public DbSet<DataProtectionKeyRecord> DataProtectionKeys => Set<DataProtectionKeyRecord>();
+
     // EF Core reads this property for each query, so the filter uses the tenant of this context instance.
     private Guid? CurrentTenantId => _scope.TenantId;
 

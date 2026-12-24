@@ -54,7 +54,10 @@ public sealed class ApiDocumentationTests
     [DockerFact]
     public async Task Production_serves_neither_the_document_nor_the_page()
     {
+        using var certificate = new TestCertificate();
         await using var api = new HeimdallApiFactory(_postgres, environment: "Production");
+        api.HostSettings["Heimdall:DataProtection:CertificatePath"] = certificate.Path;
+        api.HostSettings["Heimdall:DataProtection:CertificatePassword"] = TestCertificate.Password;
         var tenant = await api.AddTenantAsync();
         using var http = api.ClientFor(tenant.Host);
 

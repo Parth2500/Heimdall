@@ -50,6 +50,9 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
     /// <summary>Settings that replace the test defaults. Set them before the first request.</summary>
     public Dictionary<string, string?> Settings { get; } = [];
 
+    /// <summary>Settings that Program.cs reads before the host is built. <see cref="Settings"/> would come too late.</summary>
+    public Dictionary<string, string?> HostSettings { get; } = [];
+
     /// <summary>The port in the issuer. A browser test has a real port; the in-memory tests have none.</summary>
     public int? IssuerPort { get; init; }
 
@@ -61,6 +64,11 @@ internal sealed class HeimdallApiFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+        foreach (var (key, value) in HostSettings)
+        {
+            builder.UseSetting(key, value);
+        }
+
         builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:Heimdall"] = _postgres.ConnectionString,

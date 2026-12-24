@@ -190,6 +190,10 @@ erDiagram
         text status
         timestamptz remove_after
     }
+    data_protection_keys {
+        text friendly_name PK
+        text xml
+    }
     audit_events {
         uuid id PK
         uuid tenant_id
@@ -200,3 +204,5 @@ erDiagram
 ```
 
 `audit_events` has no foreign keys on purpose. The rows must outlive the rows they describe. The application role can only insert and select.
+
+`data_protection_keys` has no tenant. All servers share it (D91). Only the platform role can read it.
