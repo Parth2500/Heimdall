@@ -1,10 +1,13 @@
 // Cloudflare deployment of the demo SPA only (ui/projects/demo), as static assets.
 // Heimdall itself is an ASP.NET Core server and cannot run as a Worker. It runs on a container host behind Cloudflare.
-// Workers Builds settings: root directory "ui", build command "npm ci --ignore-scripts && npx ng build demo",
-// deploy command "npx wrangler deploy".
+// Workers Builds settings: root directory "ui", build command
+// "pnpm install --frozen-lockfile --ignore-scripts && pnpm exec ng build demo", deploy command "npx wrangler deploy".
+// The build variable SKIP_DEPENDENCY_INSTALL=1 stops the automatic install, which runs without --ignore-scripts (U8).
 {
   "name": "heimdall-demo",
   "compatibility_date": "2026-10-01",
+  // "wrangler preview", which builds each pull request, refuses to run without this block. The demo has no bindings.
+  "previews": {},
   "assets": {
     "directory": "./dist/demo/browser",
     // The sign-in redirect lands on /callback, and a reload can land on /tokens. Each path gets index.html.

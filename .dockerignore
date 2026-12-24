@@ -8,7 +8,8 @@ src/Heimdall.Api/wwwroot/account/
 **/.local/
 **/appsettings.*.local.json
 **/*.user
-.env
+**/.env
+deploy/
 .git/
 .github/
 .notes/

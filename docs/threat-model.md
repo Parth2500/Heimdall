@@ -78,6 +78,7 @@ Each term has one meaning in this document. Do not use a synonym.
 | B3 | Heimdall <-> Postgres | Persistence | Trusted. Assume a read-only leak is possible (backup, SQL injection). |
 | B4 | Heimdall <-> key store | Signing keys. A file or database now. Key Vault or KMS on deployment. | Highest-value asset |
 | B5 | Resource server <-> Heimdall | Anyone on the internet. Requests are unauthenticated reads (JWKS). | Untrusted |
+| B6 | Cloudflare <-> Heimdall | The proxy that ends TLS in the deployment of DR-028. It sees passwords, codes, and tokens in plain form. | Trusted for confidentiality and for the client address. Heimdall accepts forwarded headers from the tunnel container only. |
 
 ## Cross-cutting decisions
 

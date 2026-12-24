@@ -8,11 +8,13 @@ on:
     paths:
       - "Dockerfile"
       - ".dockerignore"
+      - "deploy/**"
       - ".github/workflows/docker.yml"
   pull_request:
     paths:
       - "Dockerfile"
       - ".dockerignore"
+      - "deploy/**"
       - ".github/workflows/docker.yml"
 
 concurrency:
@@ -36,3 +38,10 @@ jobs:
       # The migration bundle, which each release runs once (see the Dockerfile).
       - name: Build the migration image
         run: docker build --tag heimdall-migrate:ci --target migrate .
+
+      # The deployment files parse with the secrets that init.sh creates.
+      - name: Check the deployment files
+        run: |
+          deploy/init.sh
+          sed -i 's/^TUNNEL_TOKEN=$/TUNNEL_TOKEN=check/' deploy/.env
+          docker compose -f deploy/compose.yml config --quiet

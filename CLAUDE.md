@@ -46,6 +46,7 @@ docs/documentation.md        Client documentation home. Pages in docs/integratio
 docs/diagrams/               Mermaid diagrams. Update them in the same commit as a design change.
 docs/decisions/              One record for each change to a recorded decision (DR-001...). Write it in the same commit.
 docs/operations.md           Operations runbook. Update it with each new configuration section or job.
+docs/deploy-cloudflare.md    Deployment on one server behind Cloudflare. Update it with each change in deploy/.
 docs/development.md          Tests, container image, and local tools for contributors.
 CHANGELOG.md                 Changes for client developers and operators, by phase and date.
 ```
@@ -55,7 +56,7 @@ Dependencies point inward only. Domain must never import EF Core. `LayerRulesTes
 - Name: Heimdall. Repo `heimdall-idp`, namespaces `Heimdall.*`.
 - Depth (security rigor) and breadth (features) both matter, phased over time.
 - Time is not a constraint; learning is the goal.
-- Deployment target undecided (Azure is an option, which would double as AZ-204 practice: Key Vault for signing keys, Container Apps, managed Postgres). Stay cloud-agnostic until decided.
+- Deployment target (decided 2026-12-24, DR-028): one Linux server with Docker Compose behind a Cloudflare Tunnel, see `deploy/` and `docs/deploy-cloudflare.md`. The code stays cloud-agnostic. The key store (#34) is open; Azure Key Vault is an option, which would double as AZ-204 practice.
 
 ## Roadmap
 **Phase 0, Threat model and design docs (done).**
