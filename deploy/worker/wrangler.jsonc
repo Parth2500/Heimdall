@@ -1,0 +1,11 @@
+// The Worker that gives Heimdall a free address without a domain. The guide is docs/deploy-cloudflare.md, step 3.
+{
+  "name": "heimdall",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  // A preview address is another host name, and no tenant has it.
+  "preview_urls": false,
+  // Workers VPC: the service "heimdall" is http://heimdall:8080 behind the tunnel. The ID is not a secret.
+  "vpc_services": [{ "binding": "HEIMDALL", "service_id": "01a2a8e8-2aa5-7582-bd49-fad4c085eba4" }]
+}

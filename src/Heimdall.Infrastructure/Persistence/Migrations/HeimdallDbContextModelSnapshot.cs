@@ -304,8 +304,8 @@ namespace Heimdall.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("PrivateKeyRef")
                         .IsRequired()
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)")
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)")
                         .HasColumnName("private_key_ref");
 
                     b.Property<string>("PublicJwk")

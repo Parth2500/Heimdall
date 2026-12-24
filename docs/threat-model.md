@@ -49,7 +49,8 @@ Each term has one meaning in this document. Do not use a synonym.
 | Verifier, challenge | The `code_verifier` is a secret from the client. The `code_challenge` is its SHA-256 hash. |
 | JWKS | The public key set that Heimdall publishes. Resource servers use it to check signatures. |
 | `kid` | The key identifier. It tells a verifier which key in the JWKS signed a token. Heimdall uses the RFC 7638 thumbprint of the public key. |
-| Key store | The component that holds the private signing keys and signs with them. The keys never leave it. Key Vault or KMS on deployment. A local file in development. |
+| Key store | The component that holds the private signing keys and signs with them. In production, it encrypts them with the master key (D97). In development, it is a local file. |
+| Master key | A random 256-bit key in a file on each server. It encrypts the private signing keys in the database. |
 | Hash | A one-way digest of a secret. Heimdall stores hashes, not secrets. |
 | Throttle | To slow or limit requests. It does not lock out the caller. |
 | Audit log | An append-only record of security events. |
@@ -76,7 +77,7 @@ Each term has one meaning in this document. Do not use a synonym.
 | B1 | User agent <-> Heimdall | Browser. It can have malicious extensions. A client can have XSS. | Untrusted |
 | B2 | Client <-> Heimdall | Registered clients. A client can be compromised or impersonated. | Untrusted until authenticated. Public clients are never authenticated. |
 | B3 | Heimdall <-> Postgres | Persistence | Trusted. Assume a read-only leak is possible (backup, SQL injection). |
-| B4 | Heimdall <-> key store | Signing keys. A file or database now. Key Vault or KMS on deployment. | Highest-value asset |
+| B4 | Heimdall <-> key store | Signing keys. Encrypted in the database, with the master key in a file on the server (D97). A plain file in development. | Highest-value asset |
 | B5 | Resource server <-> Heimdall | Anyone on the internet. Requests are unauthenticated reads (JWKS). | Untrusted |
 | B6 | Cloudflare <-> Heimdall | The proxy that ends TLS in the deployment of DR-028. It sees passwords, codes, and tokens in plain form. | Trusted for confidentiality and for the client address. Heimdall accepts forwarded headers from the tunnel container only. |
 
@@ -258,14 +259,14 @@ Boundary: B5. The endpoint is public, unauthenticated, read-only, and has high r
 | STRIDE | Threat | Mitigation |
 |---|---|---|
 | Spoofing | An attacker serves a fake JWKS (DNS or man-in-the-middle). Forged tokens then pass checks. | TLS and HSTS (D1). Resource servers fetch keys only from the configured issuer. They take `jwks_uri` from discovery over TLS. They ignore `jku` and `x5u` headers in tokens. |
-| Tampering | An attacker changes the key set that Heimdall serves. | Heimdall serves the set from memory, built from the key store. Only the key-management component can write to the key store (B4). On deployment, Key Vault or KMS holds the keys. |
+| Tampering | An attacker changes the key set that Heimdall serves. | Heimdall serves the set from memory, built from the key store. Only the key-management component can write to the key store (B4). The private keys are encrypted in the database (D97). |
 | Tampering | The endpoint exposes private key material. | The response contains only public fields: `kty`, `n`, `e`, `kid`, `use`, `alg`. A separate public-key type makes it impossible to serialize private fields. |
 | Repudiation | It is not clear which key signed a disputed token. | Each token header has a `kid`. Heimdall writes each key event to the audit log: created, activated, retired, removed. |
 | Information disclosure | Retired-key data or key store details leak. | The JWKS lists only active keys and keys in the overlap period. It shows no internal identifier except `kid`. |
 | Denial of service | Many requests hit the database for each call. | Heimdall caches the keys in memory and refreshes the cache on rotation. It sends `Cache-Control: public, max-age=...` and an `ETag`. A CDN or reverse proxy sits in front on deployment. Heimdall has no rate limit of its own here. A proxy or CDN is the backstop (DR-020). |
 | Denial of service | The database does not answer, so the cached keys expire and the JWKS fails. Resource servers then refuse valid tokens. | The JWKS keeps the last good keys for at most 1 hour (D96). It waits at most 2 seconds for each load. A retired key still leaves at its `remove_after`. |
 | Denial of service | All resource servers refetch the JWKS at the same time after a rotation. | `max-age` spreads the refetch times. Resource servers throttle refetches for an unknown `kid`. The documentation states this. |
-| Elevation of privilege | An attacker steals a signing key and creates valid tokens. | Emergency procedure: an operator runs `remove-key <tenant host> <kid>`. The key leaves the JWKS at once. Tokens that this key signed stop working. This cost is accepted. Heimdall then activates a ready next key, or creates a new key. Token issuance stops until the new key is active, at most one publish wait. Key Vault or KMS keeps private keys non-exportable. Each server reloads its active key within the server key cache lifetime. Until then, another server can still sign with the removed key. A server that cannot read the database stops signing, but its JWKS can show the removed key for at most 1 hour (D96). Resource servers reject those tokens after their JWKS cache expires. |
+| Elevation of privilege | An attacker steals a signing key and creates valid tokens. | Emergency procedure: an operator runs `remove-key <tenant host> <kid>`. The key leaves the JWKS at once. Tokens that this key signed stop working. This cost is accepted. Heimdall then activates a ready next key, or creates a new key. Token issuance stops until the new key is active, at most one publish wait. A copy of the database does not reveal a key (D97). A person who controls the server can copy the keys. This risk is accepted (DR-029). Each server reloads its active key within the server key cache lifetime. Until then, another server can still sign with the removed key. A server that cannot read the database stops signing, but its JWKS can show the removed key for at most 1 hour (D96). Resource servers reject those tokens after their JWKS cache expires. |
 | Elevation of privilege | Rotation breaks live tokens. Or a new key signs before caches know it. | Publish the new key in the JWKS at least one cache lifetime before it signs a token. The wait also covers the server key cache lifetime, because another server can serve the old JWKS for that long. Keep the old `kid` listed until its last token expires (token lifetime plus clock skew). |
 
 ## Algorithm agility and the quantum risk (added 2026-12-05)
@@ -320,6 +321,7 @@ Context, as of 2026-12-05:
 | D88 | A password reset removes all passkeys of the user. The security email says so. (P10) | An attacker who had the session may have added a passkey. A reset must end every way in. |
 | D89 | The session and the code record how the user signed in. The ID token gets `amr` (RFC 8176): `["pwd"]`, or `["pop","mfa"]` for a passkey. (P11) | A client can then require a passkey. Heimdall cannot prove that the key is in hardware, so it does not send `hwk`. |
 | D90 | A passkey sign-in counts for `prompt=login` and `max_age`. On "Confirm it is you", the passkey must belong to the account that the page names. (P12) | It is a new authentication of the user. Another account must not confirm for this one. |
+| D97 | Outside Development, Heimdall encrypts each private signing key with AES-256-GCM. The master key is in a file on the server, never in the database. The encrypted key names the master key that opens it, so an operator can change the master key without a stop. | A leak of the database or a backup (B3) must not let an attacker sign tokens. The owner chose this store and not Key Vault (DR-029). |
 
 | STRIDE | Threat | Mitigation |
 |---|---|---|

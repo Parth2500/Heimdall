@@ -3,6 +3,7 @@
 #   Internet -> Cloudflare (TLS) -> cloudflared -> heimdall:8080 -> postgres
 #
 # No container publishes a port. The tunnel is the only way in.
+# The z option of a mount lets the container read the file when SELinux is on (Fedora, RHEL). It does nothing elsewhere.
 name: heimdall
 
 services:
@@ -18,7 +19,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Runs once, when the volume is empty.
-      - ./postgres/roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
+      - ./postgres/roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro,z
     networks: [database]
     healthcheck:
       # Over TCP: the first start runs a temporary server that listens on the socket only.
@@ -58,9 +59,11 @@ services:
       # Trust forwarded headers from cloudflared only. This is its fixed address below.
       Heimdall__ForwardedHeaders__KnownProxies__0: 172.30.57.10
       Heimdall__DataProtection__CertificatePath: /run/heimdall/key-ring.pfx
+      Heimdall__KeyStore__MasterKeyPath: /run/heimdall/master.key
       DOTNET_EnableDiagnostics: "0"
     volumes:
-      - ./secrets/key-ring.pfx:/run/heimdall/key-ring.pfx:ro
+      - ./secrets/key-ring.pfx:/run/heimdall/key-ring.pfx:ro,z
+      - ./secrets/master.key:/run/heimdall/master.key:ro,z
     networks: [database, edge]
     read_only: true
     tmpfs: [/tmp]

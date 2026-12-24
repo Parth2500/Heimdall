@@ -2,16 +2,11 @@
 
 This guide is for the operator. It runs Heimdall and PostgreSQL with Docker Compose on a Linux server. A Cloudflare Tunnel is the only way in. The files are in [`deploy/`](../deploy). The [operations runbook](operations.md) explains each setting. [DR-028](decisions/028-own-server-behind-cloudflare.md) records the reason for this setup.
 
-## Not ready for production yet
-
-- **Heimdall does not start outside Development without a production key store (#34).** You can do steps 1 to 3 now. In step 4, the database and the tunnel start, and the `heimdall` container restarts in a loop until #34 is done.
-
-Never set `ASPNETCORE_ENVIRONMENT` to `Development` on this server to pass the key store check. Development keeps the private signing keys in a plain file.
-
 ## What you need
 
 - A Linux server with Docker Engine and Docker Compose, on `amd64`. The image build needs the most memory. Use at least 4 GB.
-- A domain that uses Cloudflare for DNS.
+- A Cloudflare account. The free plan is enough.
+- An address: a domain that uses Cloudflare for DNS, or a free `workers.dev` address (step 3).
 - One host name for each tenant, for example `login.example.com`. The host name becomes part of the issuer. A change of host name later breaks each client.
 
 ## Steps
@@ -26,15 +21,16 @@ cd Heimdall/deploy
 ./init.sh
 ```
 
-The script creates three files. Git ignores them.
+The script creates four files. Git ignores them.
 
 | File | Contents |
 |---|---|
 | `.env` | The database passwords and the tunnel token. Docker Compose reads it. |
 | `heimdall.env` | The settings of the server: connection strings, the key for sign-up codes, and email. |
 | `secrets/key-ring.pfx` | The certificate that encrypts the Data Protection keys (#68). |
+| `secrets/master.key` | The master key that encrypts the signing keys (D97). |
 
-Keep a copy of these files in a password manager. The script never replaces a file that exists.
+Keep a copy of these files in a password manager, never next to a database backup. A backup and the master key together reveal every signing key. If you lose the master key, Heimdall cannot sign, and you must replace each signing key ([runbook](operations.md#lost-or-stolen-master-key)). The script never replaces a file that exists.
 
 ### 2. Create the tunnel
 
@@ -44,6 +40,10 @@ Keep a copy of these files in a password manager. The script never replaces a fi
 4. Paste the token after `TUNNEL_TOKEN=` in `.env`. A person with this token can receive the traffic of your host name, so keep it secret.
 
 ### 3. Publish the host name
+
+Choose one option. The host name becomes part of the issuer, so a later change from B to A breaks each client.
+
+#### Option A: your own domain
 
 1. Open the tunnel. Under **Routes**, select **Add route > Published application**.
 2. Enter the host name of the tenant.
@@ -60,6 +60,26 @@ Check these settings of the domain:
 | TLS 1.3 | On | The post-quantum key exchange needs it (D56). |
 | Bot Fight Mode | Off | It can challenge servers that call `/token`, and a rule cannot make an exception. It also adds scripts, which the Content Security Policy of the account pages blocks. |
 | Rocket Loader | Off | It changes the scripts of the account pages. |
+
+#### Option B: a free address, no domain
+
+A small Worker ([`deploy/worker/`](../deploy/worker)) receives the requests at `https://<name>.<account>.workers.dev`. It sends them through the tunnel with Workers VPC.
+
+1. Create the VPC service. It names the container and its port:
+   ```
+   npx wrangler vpc service create heimdall --type http --tunnel-id <tunnel ID> --hostname heimdall --http-port 8080
+   ```
+2. Put the service ID in `deploy/worker/wrangler.jsonc`. The `name` in that file is the first part of the address.
+3. Deploy the Worker. Run this in `deploy/worker`:
+   ```
+   npx wrangler deploy
+   ```
+
+Limits of this option:
+
+- The free plan allows 100,000 requests each day for all Workers of the account. After that, Cloudflare answers with an error until the next day.
+- Workers VPC is in beta. It is free during the beta, and Cloudflare can change it.
+- The tunnel must use QUIC. The firewall must allow outbound UDP to port 7844.
 
 ### 4. Start
 
@@ -98,7 +118,7 @@ openssl s_client -connect login.example.com:443 -tls1_3 -brief </dev/null
    ```
    docker compose exec -T postgres pg_dump -U postgres -Fc heimdall > heimdall-$(date +%F).dump
    ```
-   The file holds password hashes and email addresses. Keep it encrypted, on another machine.
+   The file holds password hashes, email addresses, and encrypted signing keys. Keep it encrypted, on another machine.
 2. Get the new version and start it:
    ```
    git pull
@@ -109,8 +129,10 @@ Sign-in stops for a few seconds while the server container restarts.
 
 ## Security notes
 
+- **Never set `ASPNETCORE_ENVIRONMENT` to `Development` on this server.** Development turns off protections, for example the block on calls to private addresses.
 - **Cloudflare sees all traffic.** TLS ends at Cloudflare. It can read passwords, codes, and tokens (trust boundary B6). Passkeys and DPoP-bound tokens stay useful there: a copied value alone does not sign in again.
-- **Heimdall trusts forwarded headers from one address only**, the fixed address of `cloudflared` in the `edge` network. Heimdall reads the last value of `X-Forwarded-For`, which Cloudflare writes. A client cannot forge it.
+- **Heimdall trusts forwarded headers from one address only**, the fixed address of `cloudflared` in the `edge` network. Heimdall reads the last value of `X-Forwarded-For`. Cloudflare writes it (option A), or the Worker writes it from `CF-Connecting-IP` (option B). A client cannot forge it.
+- **A person who controls the server can copy the signing keys.** The master key protects a copy of the database, not a server that an attacker controls (DR-029).
 - **The server has no rights to change the schema.** Three database logins exist: the owner for migrations, one for requests, and one for the platform jobs. The `heimdall` container gets only the last two.
 - **The database has no route to the internet**, and no container publishes a port.
 - **`docker compose down -v` deletes the database.** Use `docker compose down` to stop.
