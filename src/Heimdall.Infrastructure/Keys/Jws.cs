@@ -10,6 +10,8 @@ namespace Heimdall.Infrastructure.Keys;
 /// </summary>
 internal static class Jws
 {
+    private const int MaxDepth = 8;
+
     public static bool IsString(JsonElement element, string name, out string value)
     {
         // Stryker disable once String : the caller reads value only when this method returns true.
@@ -35,12 +37,42 @@ internal static class Jws
 
         try
         {
-            return JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 8 });
+            // This read also enforces the depth limit.
+            if (!HasOnlyWholeCharacters(bytes))
+            {
+                return null;
+            }
+
+            return JsonDocument.Parse(bytes);
         }
         // Stryker disable once Block : an empty catch also ends the method with null.
         catch (JsonException)
         {
             return null;
+        }
+    }
+
+    // An escape can name half of a surrogate pair, such as "\ud800". The JSON grammar allows it (RFC 8259, section 8.2),
+    // and the parser accepts it, but a read of that string throws. So every string with an escape is read once here.
+    // Bad JSON throws JsonException, which the caller handles.
+    private static bool HasOnlyWholeCharacters(byte[] json)
+    {
+        var reader = new Utf8JsonReader(json, new JsonReaderOptions { MaxDepth = MaxDepth });
+        try
+        {
+            while (reader.Read())
+            {
+                if (reader.ValueIsEscaped)
+                {
+                    _ = reader.GetString();
+                }
+            }
+
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 

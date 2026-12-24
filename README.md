@@ -113,7 +113,7 @@ Heimdall follows Clean Architecture: dependencies point inward, and tests fail t
 | `src/Heimdall.AspNetCore` | Package for .NET apps that use Heimdall |
 | `ui/` | Sign-in pages, demo app, browser library, and UI kit |
 | `samples/` | A small API that trusts Heimdall tokens |
-| `tests/` | Unit tests and PostgreSQL integration tests |
+| `tests/` | Unit tests, PostgreSQL integration tests, and [fuzz harnesses](docs/development.md#fuzzing) |
 
 ## Documentation
 

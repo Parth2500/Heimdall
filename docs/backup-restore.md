@@ -148,10 +148,11 @@ These changes are lost when they were made after the backup. Some of them protec
 | `remove-key` for a stolen signing key | **The stolen key signs again.** | Run `remove-key` again. |
 | `rotate-secret` for a leaked secret | The leaked secret works again. The new one does not. | Run `rotate-secret` again with `--overlap 00:00:00`. Give the new secret to the client. |
 | `disable-user` | The user is active again. | Run `disable-user` again. |
+| `set-registration` with `closed` | **Sign-up is open again.** | Run `set-registration` again. |
 | A password reset | The old password works again. | If the old password was stolen, run `disable-user`. Later, agree on a time with the user, run `enable-user`, and let the user reset the password at once. The old password works in that short time, because a disabled user cannot reset it. |
 | A removed passkey | The passkey works again. | Tell the user to remove it again. For a stolen device, run `disable-user` first. |
 | A removed app (consent) | The app has its permission again, but no token. | Tell the user to remove it again. |
-| New accounts, passkeys, clients, and tenants | They are gone. | Create the tenants and clients again. Users sign up again and get a new `sub`. |
+| New accounts, passkeys, clients, and tenants | They are gone. | Create the tenants, the clients, and the accounts from `create-user` again. Other users sign up again. Each new account has a new `sub`. |
 
 Run a command with the server stopped like this:
 
@@ -165,8 +166,8 @@ The audit log lists these changes, if the old database still answers. Use the na
 docker compose exec -T postgres psql -U postgres -d heimdall_before_<time> -c "
   SELECT occurred_at, type, tenant_id, subject_user_id, client_pk, data FROM audit_events
   WHERE occurred_at >= '2026-12-24 03:15:00+00'
-    AND type IN ('key.removed', 'client.secret_rotated', 'client.registered', 'tenant.created', 'user.disabled',
-                 'password.reset', 'passkey.removed', 'consent.revoked', 'registration.completed')
+    AND type IN ('key.removed', 'client.secret_rotated', 'client.registered', 'tenant.created', 'tenant.changed',
+                 'user.created', 'user.disabled', 'user.enabled', 'password.reset', 'passkey.removed', 'consent.revoked', 'registration.completed')
   ORDER BY occurred_at"
 ```
 

@@ -2,6 +2,7 @@ using Heimdall.Domain.Audit;
 using Heimdall.Domain.Clients;
 using Heimdall.Domain.Common;
 using Heimdall.Domain.Tenants;
+using Heimdall.Domain.Users;
 
 namespace Heimdall.Application.Administration;
 
@@ -16,7 +17,7 @@ public sealed record SecretRotation(bool Rotated, int EndedNow, DateTimeOffset? 
 public sealed record UserShutdown(int Sessions, int Families, int Codes);
 
 /// <summary>
-/// The changes of an operator (D92 to D95). Each method saves the change and its audit event in one transaction, so there
+/// The changes of an operator (D92 to D95, D104). Each method saves the change and its audit event in one transaction, so there
 /// is never a change without a record. The statements are in docs/schema-design.md.
 /// </summary>
 public interface IAdministrationStore
@@ -26,6 +27,12 @@ public interface IAdministrationStore
 
     /// <exception cref="Common.ConcurrentUpdateException">A tenant with this host exists.</exception>
     Task AddTenantAsync(Tenant tenant, AuditEvent auditEvent, CancellationToken cancellationToken);
+
+    /// <summary>Opens or closes sign-up (D63). Returns false when it already has this value. Then nothing changed.</summary>
+    Task<bool> SetRegistrationAsync(Guid tenantId, bool open, AuditEvent auditEvent, CancellationToken cancellationToken);
+
+    /// <exception cref="Common.ConcurrentUpdateException">The tenant has a user with this email address.</exception>
+    Task AddUserAsync(User user, AuditEvent auditEvent, CancellationToken cancellationToken);
 
     /// <summary>The client with this <c>client_id</c> from the database, not from the cache, or null.</summary>
     Task<Client?> FindClientAsync(Guid tenantId, string clientId, CancellationToken cancellationToken);

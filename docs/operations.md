@@ -71,7 +71,7 @@ The guide is [Back up and restore Heimdall](backup-restore.md). Two rules hold o
 
 ## Admin commands
 
-The server image has commands to create a tenant, register a client, rotate a client secret, and disable or enable a user. Each command writes an audit event in the same transaction as its change (D92). The commands need no signing key.
+The server image has commands to create a tenant, open or close its sign-up, register a client, rotate a client secret, and create, disable, or enable a user. Each command writes an audit event in the same transaction as its change (D92). The commands need no signing key.
 
 Run a command with the application connection string:
 ```
@@ -96,6 +96,13 @@ create-tenant <host> <name> [--close-registration]
 1. Point the DNS name and the TLS certificate of the host to the proxy.
 2. Run the command. The tenant gets the default lifetimes. Sign-up is open unless you use `--close-registration` (D63).
 3. Wait. A running server creates the first signing key, then the key waits one publish wait. Token issuance starts after about 12 minutes with the default settings.
+
+### Open or close sign-up
+
+```
+set-registration <tenant host> open|closed
+```
+Running servers follow within one server cache lifetime (1 minute by default). Close sign-up when no email service is set, because Heimdall cannot send the codes.
 
 ### Register a client
 
@@ -131,6 +138,18 @@ For a leaked secret, use `--overlap 00:00:00`. Every older secret ends within on
 
 A client can have two valid secrets. Heimdall refuses another rotation until the older one ends. If you lost the new secret, use `--overlap 00:00:00`.
 
+### Create a user
+
+```
+create-user <tenant host> <email>
+```
+The command asks for the password two times and hides the input. A script can send the password as one line on standard input. The command never takes the password as an argument (D104).
+
+The password follows the sign-up rules: at least 12 characters, and not in the breached-password list. The address stays unverified, because nobody proved it with a code. The container needs `-it` for the prompt:
+```
+docker run --rm -it --log-driver none -e ConnectionStrings__Heimdall="<connection string>" heimdall create-user <tenant host> <email>
+```
+
 ### Disable and enable a user
 
 ```
@@ -141,7 +160,7 @@ enable-user <tenant host> <email or user ID>
 
 ### Find the record of a change
 
-The event types are `tenant.created`, `client.registered`, `client.secret_rotated`, `user.disabled`, and `user.enabled`. The correlation ID starts with `cli-` and the command name. The event does not name the person, because all operators use one database login. Keep that record in the platform that starts the container.
+The event types are `tenant.created`, `tenant.changed`, `client.registered`, `client.secret_rotated`, `user.created`, `user.disabled`, and `user.enabled`. The correlation ID starts with `cli-` and the command name. The event does not name the person, because all operators use one database login. Keep that record in the platform that starts the container.
 
 ## Signing keys
 

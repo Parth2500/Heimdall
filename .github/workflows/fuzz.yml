@@ -1,0 +1,70 @@
+name: Fuzz
+
+# Coverage-guided fuzzing of the parsers that read bytes from an attacker (#75, docs/development.md, Fuzzing).
+# The weekly run fuzzes each parser for 20 minutes. A pull request that changes a parser or a harness gets one minute.
+on:
+  schedule:
+    - cron: "41 4 * * 3"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds for each parser
+        default: "1200"
+  pull_request:
+    paths:
+      - "tests/Heimdall.Fuzz/**"
+      - "src/Heimdall.Api/Endpoints/OAuthFormReader.cs"
+      - "src/Heimdall.Infrastructure/Clients/ClientAssertionValidator.cs"
+      - "src/Heimdall.Infrastructure/Dpop/DpopProofValidator.cs"
+      - "src/Heimdall.Infrastructure/Keys/**"
+      - "dotnet-tools.json"
+      - ".github/workflows/fuzz.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# Actions are pinned to full commit SHAs, so a moved or hijacked tag cannot change the code that runs.
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [jwt, dpop-proof, client-assertion, oauth-form, public-jwk]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json', 'dotnet-tools.json') }}
+
+      # The inputs that earlier runs found. Each run continues from them.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/fuzz/${{ matrix.target }}/corpus
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+
+      # clang links the driver with the libFuzzer runtime.
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang-18 libclang-rt-18-dev
+
+      - name: Fuzz
+        env:
+          CXX: clang++-18
+          SECONDS_EACH: ${{ github.event_name == 'pull_request' && '60' || inputs.seconds || '1200' }}
+        run: tests/Heimdall.Fuzz/run.sh "${{ matrix.target }}" "$SECONDS_EACH"

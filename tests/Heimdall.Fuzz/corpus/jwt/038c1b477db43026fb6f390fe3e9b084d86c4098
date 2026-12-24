@@ -1,0 +1,2 @@
+{"alg":"RS256","typ":"at+jwt","kid":"k1"}
+{"iss":"httpsle.com","sub":"u","aud":"api","client_id":"spa","exp":18000000000,"scope":"openid a.b","cnf":{"jkt":"1ZcOCOxn--y-DWpqq30jZyJGHTN0d2HglBV3u%C3%A9"},"fid":"01900000000001"}

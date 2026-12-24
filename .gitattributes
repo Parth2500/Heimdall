@@ -4,3 +4,6 @@
 *.sh text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+
+# Fuzz inputs are bytes. A changed line ending makes another input.
+tests/Heimdall.Fuzz/corpus/** -text

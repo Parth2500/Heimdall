@@ -45,8 +45,13 @@ internal sealed class ClientAssertionValidator : IClientAssertionValidator
         }
 
         using var payload = Jws.DecodeJson(parts[1]);
-        // Jws.IsString refuses an empty string.
-        return payload?.RootElement is { ValueKind: JsonValueKind.Object } p && Jws.IsString(p, "sub", out var sub) ? sub : null;
+        // Jws.IsString refuses an empty string. The audit log stores this unverified value, and PostgreSQL refuses U+0000
+        // in text.
+        return payload?.RootElement is { ValueKind: JsonValueKind.Object } p
+            && Jws.IsString(p, "sub", out var sub)
+            && !sub.Contains('\0', StringComparison.Ordinal)
+                ? sub
+                : null;
     }
 
     public Result<ClientAssertion> Validate(string assertion, Client client, string issuer)
