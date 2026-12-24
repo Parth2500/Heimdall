@@ -1,5 +1,6 @@
 using Heimdall.Application.Administration;
 using Heimdall.Application.Settings;
+using Heimdall.Application.Users;
 using Heimdall.Domain.Audit;
 using Heimdall.Domain.Clients;
 using Heimdall.Domain.Common;
@@ -9,7 +10,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace Heimdall.UnitTests.Application;
 
-/// <summary>The operator use cases (#186, D92 to D95). The integration tests check the SQL.</summary>
+/// <summary>The operator use cases (#186, D92 to D95, D104). The integration tests check the SQL.</summary>
 public class AdministrationServiceTests
 {
     private const string Correlation = "cli-test";
@@ -20,9 +21,10 @@ public class AdministrationServiceTests
 
     private readonly RecordingStore _store = new();
     private readonly InMemoryUserStore _users = new();
+    private readonly FakeBreachedPasswordCheck _breached = new();
 
     private AdministrationService Service(PlatformLimits? limits = null) =>
-        new(_store, _users, limits ?? new PlatformLimits(), new FakeTimeProvider(Now));
+        new(_store, _users, new FakePasswordHasher(), _breached, limits ?? new PlatformLimits(), new FakeTimeProvider(Now));
 
     private static ClientRegistration WebApp(ClientType type = ClientType.Confidential) =>
         new("web-app", "Web app", type, [GrantType.AuthorizationCode])
@@ -196,12 +198,59 @@ public class AdministrationServiceTests
         Assert.Null(await Service().EnableUserAsync(Guid.CreateVersion7(), "alice@example.com", Correlation, CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData(true, "true")]
+    [InlineData(false, "false")]
+    public async Task A_change_of_sign_up_is_recorded(bool open, string recorded)
+    {
+        Assert.True(await Service().SetRegistrationAsync(TenantId, open, Correlation, CancellationToken.None));
+
+        Assert.Equal(open, _store.RegistrationOpen);
+        Assert.Equal(AuditEventTypes.TenantChanged, _store.Audit!.Type);
+        Assert.Equal(recorded, _store.Audit.Data["registration_open"]);
+    }
+
+    [Fact]
+    public async Task A_created_user_is_active_with_an_unverified_address_and_a_hashed_password()
+    {
+        const string password = "correct horse battery staple";
+
+        var user = await Service().CreateUserAsync(TenantId, " Alice@Example.com ", password, Correlation, CancellationToken.None);
+
+        Assert.Same(user, _store.User);
+        Assert.Equal((TenantId, "alice@example.com", UserStatus.Active), (user.TenantId, user.EmailNormalized, user.Status));
+        Assert.Null(user.EmailVerifiedAt);
+        Assert.StartsWith(FakePasswordHasher.HashOf(password), user.PasswordHash, StringComparison.Ordinal);
+        Assert.Equal([password], _breached.Checked);
+        Assert.Equal((AuditEventTypes.UserCreated, user.Id), (_store.Audit!.Type, _store.Audit.SubjectUserId!.Value));
+        Assert.Empty(_store.Audit.Data);
+    }
+
+    [Theory]
+    [InlineData("not an address", "correct horse battery staple", BreachCheckResult.Clean)]
+    [InlineData("alice@example.com", "too short", BreachCheckResult.Clean)]
+    [InlineData("alice@example.com", "correct horse battery staple", BreachCheckResult.Breached)]
+    [InlineData("alice@example.com", "correct horse battery staple", BreachCheckResult.Unavailable)]
+    public async Task A_user_with_a_bad_address_or_password_is_refused(string email, string password, BreachCheckResult breach)
+    {
+        _breached.Result = breach;
+
+        await Assert.ThrowsAsync<DomainException>(() => Service().CreateUserAsync(TenantId, email, password, Correlation, CancellationToken.None));
+
+        Assert.Null(_store.User);
+        Assert.Null(_store.Audit);
+    }
+
     /// <summary>Keeps the last change and its audit event.</summary>
     private sealed class RecordingStore : IAdministrationStore
     {
         private Client? _client;
 
         public Tenant? Tenant { get; private set; }
+
+        public User? User { get; private set; }
+
+        public bool? RegistrationOpen { get; private set; }
 
         public TokenHash? SecretHash { get; private set; }
 
@@ -217,6 +266,18 @@ public class AdministrationServiceTests
         public Task AddTenantAsync(Tenant tenant, AuditEvent auditEvent, CancellationToken cancellationToken)
         {
             (Tenant, Audit) = (tenant, auditEvent);
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> SetRegistrationAsync(Guid tenantId, bool open, AuditEvent auditEvent, CancellationToken cancellationToken)
+        {
+            (RegistrationOpen, Audit) = (open, auditEvent);
+            return Task.FromResult(true);
+        }
+
+        public Task AddUserAsync(User user, AuditEvent auditEvent, CancellationToken cancellationToken)
+        {
+            (User, Audit) = (user, auditEvent);
             return Task.CompletedTask;
         }
 

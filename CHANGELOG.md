@@ -8,12 +8,13 @@ This file lists the changes that matter to a client developer or an operator. Th
 
 #### 2026-12-24
 
-- Added: a Docker Compose deployment for one server behind a Cloudflare Tunnel (`deploy/`, [guide](docs/deploy-cloudflare.md)). It also works without a domain, with a small Worker on a free `workers.dev` address.
+- Added: a Docker Compose deployment for one server behind a Cloudflare Tunnel (`deploy/`, [guide](docs/deploy-cloudflare.md)). It also works without a domain, with a small Worker on a free `workers.dev` address. It runs with Docker or with rootless Podman.
 - Added: a production key store (#34, D97). Heimdall encrypts the signing keys in the database with a master key from a file. Outside Development, set `Heimdall:KeyStore:MasterKeyPath`. Run the migration `WidenPrivateKeyRef` first.
 - Added: the page `/account/sessions` ("Devices and sessions", #192, D98 to D101). A user sees where their account is signed in, and ends one session, all other sessions, or every session. A sign-out everywhere also ends refresh tokens from sign-ins whose session is over. The API is `GET /session/v1/sessions`, `POST /session/v1/sessions/end`, and `POST /session/v1/sessions/end-all`.
 - Changed: a sign-out now also deletes the authorization codes of that session that no client redeemed (DR-030). A client that redeems one later gets `invalid_grant`.
 - Added (operators): the migration `AddSessionDevice` adds the nullable column `device` to `sessions`. It holds a short name such as `Firefox on Windows`.
 - Added: admin commands for operators (#186, D92 to D95): `create-tenant`, `register-client`, `rotate-secret`, `disable-user`, and `enable-user`. Each one writes an audit event in the same transaction. See the [operations runbook](docs/operations.md#admin-commands).
+- Added: the admin commands `create-user` and `set-registration` (D104). An operator can create accounts and close sign-up on a deployment that has no email service.
 - Changed: an unknown command name stops the program with exit code 2. Before, it started a server.
 - Added: all servers share one Data Protection key ring in the database (#68, D91). A sign-in page or a sign-out from one server now works at another server and after a restart. Any server can send the emails of the outbox. The migration `AddDataProtectionKeys` creates the table.
 - Changed (operators): outside Development, a server does not start without `Heimdall:DataProtection:CertificatePath`. `ConnectionStrings:HeimdallPlatform` is now also needed for sign-in. See "Data Protection key ring" in the [runbook](docs/operations.md). During the update to this version, open sign-in pages must load again, and emails that wait in the outbox are dropped.
@@ -23,6 +24,8 @@ This file lists the changes that matter to a client developer or an operator. Th
 - Changed: `Heimdall.AspNetCore` compares the audience exactly. Before, it also accepted the audience with a slash at the end. It accepts only the configured issuer, also when the metadata names another one.
 - Fixed (documents): the ASP.NET Core recipe failed at the PAR endpoint, because it sent the client secret in the form body there.
 - Fixed (browser library): a renewal in progress can no longer bring back a session after `clearSession()` or `logout()`, or replace the user of a new sign-in (#182). `logout()` now drops the tokens in memory before it sends its requests.
+- Fixed: some malformed requests got `500` instead of an OAuth error (#75). They had a NUL character, half of a surrogate pair in a JWT (`"\ud800"`), or only white space in a code, token, or secret. They now get the error of any other malformed value, such as `invalid_request` or `invalid_client`.
+- Added: coverage-guided fuzzing of the parsers (#75), each week in CI. See `docs/development.md`.
 
 #### 2026-12-17
 

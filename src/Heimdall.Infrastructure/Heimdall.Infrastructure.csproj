@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Heimdall.Fuzz" />
     <InternalsVisibleTo Include="Heimdall.IntegrationTests" />
     <InternalsVisibleTo Include="Heimdall.UnitTests" />
   </ItemGroup>

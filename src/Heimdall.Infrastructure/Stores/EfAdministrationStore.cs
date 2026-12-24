@@ -5,6 +5,7 @@ using Heimdall.Domain.Audit;
 using Heimdall.Domain.Clients;
 using Heimdall.Domain.Common;
 using Heimdall.Domain.Tenants;
+using Heimdall.Domain.Users;
 using Heimdall.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -32,6 +33,19 @@ internal sealed class EfAdministrationStore : IAdministrationStore
         _db.Tenants.Add(tenant);
         _db.AuditEvents.Add(auditEvent);
         return SaveNewAsync("A tenant with this host already exists.", cancellationToken);
+    }
+
+    public Task<bool> SetRegistrationAsync(Guid tenantId, bool open, AuditEvent auditEvent, CancellationToken cancellationToken) =>
+        ChangeOneAsync(
+            $"UPDATE tenants SET registration_open = {open} WHERE id = {tenantId} AND registration_open <> {open}",
+            auditEvent,
+            cancellationToken);
+
+    public Task AddUserAsync(User user, AuditEvent auditEvent, CancellationToken cancellationToken)
+    {
+        _db.Users.Add(user);
+        _db.AuditEvents.Add(auditEvent);
+        return SaveNewAsync("The tenant already has a user with this email address.", cancellationToken);
     }
 
     public Task<Client?> FindClientAsync(Guid tenantId, string clientId, CancellationToken cancellationToken) =>
@@ -151,14 +165,19 @@ internal sealed class EfAdministrationStore : IAdministrationStore
         }
     }
 
-    public async Task<bool> EnableUserAsync(Guid tenantId, Guid userId, AuditEvent auditEvent, CancellationToken cancellationToken)
+    public Task<bool> EnableUserAsync(Guid tenantId, Guid userId, AuditEvent auditEvent, CancellationToken cancellationToken) =>
+        ChangeOneAsync(
+            $"UPDATE users SET status = 'active' WHERE tenant_id = {tenantId} AND id = {userId} AND status = 'disabled'",
+            auditEvent,
+            cancellationToken);
+
+    /// <summary>Runs one conditional statement. Saves the audit event only when the statement changed a row.</summary>
+    private async Task<bool> ChangeOneAsync(FormattableString statement, AuditEvent auditEvent, CancellationToken cancellationToken)
     {
         var transaction = await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await using (transaction.ConfigureAwait(false))
         {
-            var changed = await _db.Database.ExecuteSqlAsync(
-                $"UPDATE users SET status = 'active' WHERE tenant_id = {tenantId} AND id = {userId} AND status = 'disabled'",
-                cancellationToken).ConfigureAwait(false);
+            var changed = await _db.Database.ExecuteSqlAsync(statement, cancellationToken).ConfigureAwait(false);
             if (changed == 0)
             {
                 return false;

@@ -241,7 +241,7 @@ var app = builder.Build();
 // Before the key store check: these commands use no signing key, so they also run where no key store is configured.
 if (isAdminCommand)
 {
-    return await AdminCommands.RunAsync(app.Services, args, Console.Out, Console.Error, CancellationToken.None);
+    return await AdminCommands.RunAsync(app.Services, args, PasswordPrompt.Read, Console.Out, Console.Error, CancellationToken.None);
 }
 
 if (registrationOptions.CodeKey is null)

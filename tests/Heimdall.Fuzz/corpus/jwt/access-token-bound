@@ -1,0 +1,2 @@
+{"alg":"RS256","typ":"at+jwt","kid":"k1"}
+{"iss":"https://acme.example.com","sub":"u","aud":"api","client_id":"spa","exp":1800000300,"iat":1800000000,"scope":"openid a.b","cnf":{"jkt":"0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"},"fid":"0197a3a0000070008000000000000001"}

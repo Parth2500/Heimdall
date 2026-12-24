@@ -440,6 +440,12 @@ public sealed class AuthorizationService
             return new(ErrorRedirect(context, redirectUri, null, OAuthError.InvalidRequestCode, "state too long"), null);
         }
 
+        // PostgreSQL refuses U+0000 in text, so a request with one cannot be stored.
+        if (state?.Contains('\0', StringComparison.Ordinal) == true)
+        {
+            return new(ErrorRedirect(context, redirectUri, null, OAuthError.InvalidRequestCode, "NUL character in state"), null);
+        }
+
         if (get("response_type") != "code")
         {
             return Fail("unsupported_response_type", "response_type is not code");
@@ -530,6 +536,11 @@ public sealed class AuthorizationService
         if (nonce?.Length > AuthorizationRequest.MaxClientValueLength)
         {
             return Fail(OAuthError.InvalidRequestCode, "nonce too long");
+        }
+
+        if (nonce?.Contains('\0', StringComparison.Ordinal) == true)
+        {
+            return Fail(OAuthError.InvalidRequestCode, "NUL character in nonce");
         }
 
         // D27, RFC 9449 section 10: the thumbprint of the key that must redeem the code. At PAR, a proof gives it too.

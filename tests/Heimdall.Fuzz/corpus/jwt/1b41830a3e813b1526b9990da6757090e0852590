@@ -1,0 +1,2 @@
+{"alg":"RS256","typ":"at+jwt","kid":"k1"}
+{"iss":"https:.example.com","sub":"u","aud":"api","client_id":"psa","ex":1800,"cnf":{"jkt":"1ZcOCORZNY"},"fid":"0000001"}

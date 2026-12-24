@@ -4,7 +4,7 @@ This guide is for the operator. It runs Heimdall and PostgreSQL with Docker Comp
 
 ## What you need
 
-- A Linux server with Docker Engine and Docker Compose, on `amd64`. The image build needs the most memory. Use at least 4 GB.
+- A Linux server with Docker Engine or Podman, and Docker Compose, on `amd64`. For Podman, read [Podman instead of Docker](#podman-instead-of-docker) first. The image build needs the most memory. Use at least 4 GB.
 - A Cloudflare account. The free plan is enough.
 - An address: a domain that uses Cloudflare for DNS, or a free `workers.dev` address (step 3).
 - One host name for each tenant, for example `login.example.com`. The host name becomes part of the issuer. A change of host name later breaks each client.
@@ -99,6 +99,15 @@ docker compose run --rm -T heimdall register-client login.example.com web-app --
 
 Use the host name from step 3. Token issuance starts after about 12 minutes. The [runbook](operations.md#admin-commands) explains each command and option. A confidential client gets a secret, which the command prints once.
 
+With no email service, nobody can sign up. Create the accounts yourself, and close sign-up:
+
+```
+docker compose run --rm heimdall create-user login.example.com you@example.com
+docker compose run --rm -T heimdall set-registration login.example.com closed
+```
+
+The first command asks for the password.
+
 ### 6. Check
 
 Run these commands on another computer:
@@ -111,6 +120,24 @@ openssl s_client -connect login.example.com:443 -tls1_3 -brief </dev/null
 - The first command prints the discovery document after the tenant exists. Before that, the answer is an empty `404`.
 - The second command prints `Negotiated TLS1.3 group: X25519MLKEM768`. It needs OpenSSL 3.5 or later on your computer.
 - After a sign-in, `source_ip` in `audit_events` must be the address of your computer. If it is `172.30.57.10`, the forwarded headers do not work, and the rate limits block all users together.
+
+## Podman instead of Docker
+
+The deployment also runs with rootless Podman. It needs no root and no Docker service. This was tested on Fedora 44 with Podman 5.8 and Docker Compose 5.8.
+
+1. Start the socket of your user, and use it in this terminal:
+   ```
+   systemctl --user enable --now podman.socket
+   export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
+   ```
+2. In the root folder of the repository, build the images with Podman:
+   ```
+   podman build -t heimdall .
+   podman build -t heimdall-migrate --target migrate .
+   ```
+3. In step 4, use `--no-build` in place of `--build`. All other commands stay the same.
+
+Rootless containers can stop when the user logs out, and they do not start after a reboot. After a reboot, run `docker compose up -d --no-build` in `deploy/` again.
 
 ## Update
 
