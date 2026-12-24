@@ -34,7 +34,12 @@ public static class AuditEventTypes
     public const string ConsentDenied = "consent.denied";
     public const string ConsentRevoked = "consent.revoked";
     public const string ClientChanged = "client.changed";
+    public const string ClientRegistered = "client.registered";
+    public const string ClientSecretRotated = "client.secret_rotated";
     public const string TenantChanged = "tenant.changed";
+    public const string TenantCreated = "tenant.created";
+    public const string UserDisabled = "user.disabled";
+    public const string UserEnabled = "user.enabled";
     public const string KeyCreated = "key.created";
     public const string KeyActivated = "key.activated";
     public const string KeyRetired = "key.retired";

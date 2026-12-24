@@ -16,6 +16,7 @@ Each term has one meaning in this document. Do not use a synonym.
 | Code | Six random digits that Heimdall sends by email (D57). |
 | Challenge cookie | A `__Host-` cookie with a random secret. It binds an email challenge to the browser that started it (D58). |
 | Outbox | A table of emails that wait for delivery (D60). |
+| Key ring | The ASP.NET Core Data Protection keys. They protect values that only Heimdall reads, such as antiforgery tokens (D91). They are not signing keys. |
 | Consent | The scopes that one user allowed for one client. One row for each tenant, user, and client. It stays after a revocation, with `revoked_at` set (D68). |
 | Covered | A request is covered when the consent is active and has every requested scope (D69). |
 | Passkey | A WebAuthn credential that the authenticator can find without a username (D83). |
@@ -101,6 +102,8 @@ These decisions apply to every endpoint. The tables below refer to them by ID.
 | D26 | Heimdall stores a hash of each proof's key thumbprint and `jti` with one atomic `INSERT`, under a unique index on tenant and hash. A second use fails with `invalid_dpop_proof`. The purge job deletes a row after its window ends. Version 1 has no server nonce (`DPoP-Nonce`). | A replayed proof fails on every server. A nonce adds a round trip, and it mainly helps clients with a wrong clock. It can come later. |
 | D27 | `/authorize` accepts `dpop_jkt` (RFC 9449, section 10). A malformed value gets `invalid_request`. Heimdall stores it with the request and the code. The code then needs a proof from that key. The key check is in the redemption statement, so a request without the key does not use up the code. A missing proof gets `invalid_dpop_proof`. A proof from another key gets `invalid_grant`. | The whole flow, from the first redirect to the refresh token, is bound to one key. |
 | D28 | `/userinfo` accepts a bound token only with `Authorization: DPoP` and a valid proof. A bound token sent as `Bearer` fails with `invalid_token`. | A thief cannot use a bound token as a bearer token. Without this rule, the binding does nothing. |
+| D91 | All servers share one Data Protection key ring, in the table `data_protection_keys`. Only the platform role can read it. Outside Development, a server does not start without an RSA certificate that encrypts the keys. The certificate is a file and is never in the database. The application name is `Heimdall`. A key encrypts new values for at most 90 days. (#68) | Antiforgery tokens, the sealed `logout_request`, and the email outbox must work on every server and after a restart. A leak of the database alone does not open them. The certificate encryption is part of .NET, so Heimdall writes no cryptography. A Key Vault or KMS key can replace the certificate later (#34). |
+| D96 | When the database does not answer, discovery and the JWKS keep the last good tenants and keys until they are 1 hour old. Every other use of the caches fails: token issuance, and Heimdall's own token checks. | Resource servers can still check the tokens that they have. A key that `remove-key` took out can stay in the JWKS of a server that has no database, for at most this time (issue #76). |
 
 ## Sign-out: `/oauth/v1/logout` and back-channel logout (issue #40)
 
@@ -259,8 +262,9 @@ Boundary: B5. The endpoint is public, unauthenticated, read-only, and has high r
 | Repudiation | It is not clear which key signed a disputed token. | Each token header has a `kid`. Heimdall writes each key event to the audit log: created, activated, retired, removed. |
 | Information disclosure | Retired-key data or key store details leak. | The JWKS lists only active keys and keys in the overlap period. It shows no internal identifier except `kid`. |
 | Denial of service | Many requests hit the database for each call. | Heimdall caches the keys in memory and refreshes the cache on rotation. It sends `Cache-Control: public, max-age=...` and an `ETag`. A CDN or reverse proxy sits in front on deployment. Heimdall has no rate limit of its own here. A proxy or CDN is the backstop (DR-020). |
+| Denial of service | The database does not answer, so the cached keys expire and the JWKS fails. Resource servers then refuse valid tokens. | The JWKS keeps the last good keys for at most 1 hour (D96). It waits at most 2 seconds for each load. A retired key still leaves at its `remove_after`. |
 | Denial of service | All resource servers refetch the JWKS at the same time after a rotation. | `max-age` spreads the refetch times. Resource servers throttle refetches for an unknown `kid`. The documentation states this. |
-| Elevation of privilege | An attacker steals a signing key and creates valid tokens. | Emergency procedure: an operator runs `remove-key <tenant host> <kid>`. The key leaves the JWKS at once. Tokens that this key signed stop working. This cost is accepted. Heimdall then activates a ready next key, or creates a new key. Token issuance stops until the new key is active, at most one publish wait. Key Vault or KMS keeps private keys non-exportable. Each server reloads its active key within the server key cache lifetime. Until then, another server can still sign with the removed key. Resource servers reject those tokens after their JWKS cache expires. |
+| Elevation of privilege | An attacker steals a signing key and creates valid tokens. | Emergency procedure: an operator runs `remove-key <tenant host> <kid>`. The key leaves the JWKS at once. Tokens that this key signed stop working. This cost is accepted. Heimdall then activates a ready next key, or creates a new key. Token issuance stops until the new key is active, at most one publish wait. Key Vault or KMS keeps private keys non-exportable. Each server reloads its active key within the server key cache lifetime. Until then, another server can still sign with the removed key. A server that cannot read the database stops signing, but its JWKS can show the removed key for at most 1 hour (D96). Resource servers reject those tokens after their JWKS cache expires. |
 | Elevation of privilege | Rotation breaks live tokens. Or a new key signs before caches know it. | Publish the new key in the JWKS at least one cache lifetime before it signs a token. The wait also covers the server key cache lifetime, because another server can serve the old JWKS for that long. Keep the old `kid` listed until its last token expires (token lifetime plus clock skew). |
 
 ## Algorithm agility and the quantum risk (added 2026-12-05)
@@ -308,7 +312,7 @@ Context, as of 2026-12-05:
 | D81 | The RP ID is the tenant host. The expected origin is the origin of the tenant issuer. Neither comes from the request. (P3) | A forged `Host` header cannot change them. A passkey of one tenant does not work at another. |
 | D82 | User verification is `required`. Attestation is `none`. Heimdall stores the authenticator model ID (AAGUID) for display only. (P4) | Without attestation the model ID proves nothing, so no rule may depend on it. |
 | D83 | The sign-in asks for a discoverable credential with an empty `allowCredentials` list. (P5) | A list built from an email address shows which accounts exist and which have passkeys. |
-| D84 | The server stores each challenge in a table, for 5 minutes, for one use. A conditional statement takes it. A registration challenge is bound to the session that asked for it. (P6) | A sealed value can be used again. The Data Protection key ring is also not shared between servers (#68). |
+| D84 | The server stores each challenge in a table, for 5 minutes, for one use. A conditional statement takes it. A registration challenge is bound to the session that asked for it. (P6) | A sealed value can be used again. |
 | D85 | A user adds or removes a passkey only with a session whose `auth_time` is 10 minutes old or less. Each change sends a security email and goes to the audit log. (P7) | A stolen session cookie must not add a lasting key to the account. |
 | D86 | A user has at most 10 passkeys. A name has at most 64 characters. (P8) | The limits stop a user from filling the table. |
 | D87 | A signature counter of zero is valid. A counter that goes down from a value above zero refuses the sign-in and goes to the audit log. (P9) | Synced passkeys always send zero. A lower counter can mean a copied authenticator. |
@@ -556,6 +560,8 @@ Decisions for this area:
 | Tampering | An attacker adds a redirect URI to a client. | A change to redirect URIs needs approval from a tenant admin or a platform admin. Heimdall writes an audit event. |
 | **Repudiation** | A configuration change has no record. | Heimdall writes an audit event for each change, with the old value, the new value, the admin, and the tenant. |
 | **Information disclosure** | A query without a tenant filter returns data of another tenant (insecure direct object reference). | D20. The EF Core filter is the first layer. PostgreSQL row-level security is the second layer: it also covers raw SQL. The application login is not a superuser, so the policies apply to it. Tests create two tenants and check that each endpoint refuses cross-tenant IDs. Other tests bypass the EF Core filter and check that PostgreSQL still refuses. |
+| Information disclosure | An attacker reads the key ring from a database backup. The attacker then opens the codes in the email outbox and makes valid antiforgery tokens. | A certificate outside the database encrypts the keys (D91). The application role has no right on the table, so SQL injection in a request cannot read it. |
+| Tampering | An attacker with the platform login adds a key that the attacker knows. The certificate does not stop this, because it gives secrecy and no proof of origin. | Heimdall accepts this risk. The platform login can already write sessions and password hashes of every tenant. The role cannot change or delete a key. |
 | Information disclosure | An attacker learns which tenants exist from error messages or response time. | Heimdall returns the same response for an unknown tenant host and for a host with no content. |
 | Spoofing | A client sends `X-Forwarded-For` or `X-Forwarded-Proto` to fake its address in the audit log or to pass the HTTPS check over plain HTTP. | Heimdall reads these headers only from the proxies in `Heimdall:ForwardedHeaders`. With none configured, it reads no forwarded header. It reads one hop only: the rightmost value, which the trusted proxy wrote. |
 | Spoofing | A client sends `X-Forwarded-Host` to choose another tenant or issuer. | Heimdall never reads `X-Forwarded-Host`. The proxy must pass the original Host header (D21). |
@@ -563,6 +569,26 @@ Decisions for this area:
 | **Elevation of privilege** | A tenant admin changes platform settings or another tenant. | Admin roles are separate: platform admin and tenant admin. Each admin API call checks the role and the `TenantId`. |
 | Elevation of privilege | An admin disables a client or revokes a secret, but other servers still accept it. | Each server keeps a tenant's clients in memory for the server cache lifetime (1 minute). The server that makes the change drops its entry at once. This delay is accepted. Secret expiry has no delay: Heimdall checks it at each request. |
 | Elevation of privilege | A client loosens a rule that has no setting (D17) by a hidden field. | Heimdall binds only known fields. The code has no setting for D17 rules. |
+
+## Admin command line (issue #186)
+
+Boundary: the operator and the database (B3). The commands are in the [operations runbook](operations.md#admin-commands). The admin portal (#32) comes later.
+
+| ID | Decision | Reason |
+|---|---|---|
+| D92 | The admin commands run in the server image with the application login. Database access is the authorization: there is no other sign-in. Each change and its audit event commit in one transaction. | A person with that login can already change every tenant row. A second check in the program would protect nothing. One transaction means that no change exists without a record. |
+| D93 | `register-client` creates an active client. The operator who runs it is the admin who approves it. A client requires consent unless the operator turns it off. | One person would run both steps, so a second command adds no check. The safe value is the default. |
+| D94 | A rotation keeps the old secret for an overlap: 1 day by default, 30 days at most. A client never has three valid secrets, so Heimdall refuses a second rotation in the overlap. An overlap of zero ends every older secret at once. | The client can change its secret without downtime. A leaked secret can end now. Heimdall does not guess which of two secrets is in use. |
+| D95 | A disabled user loses every session, token family, and unredeemed code in one transaction, and Heimdall queues the back-channel logouts. The user keeps the password, the passkeys, and the consents. After `enable-user`, the user signs in again. | `/token` does not read the user when it redeems a code. So the code must go too, or it could give an access token after the disable. A disable is not a deletion, so an operator can undo it. |
+
+| STRIDE | Threat | Mitigation |
+|---|---|---|
+| Tampering | An operator mistypes an option, so a security setting is missing. | An unknown option stops the command. An unknown command name stops the program and does not start a server. |
+| Repudiation | An operator denies a change. | Each change writes an audit event in its transaction (D92). The event has the command in its correlation ID. It does not name the person, because every operator uses one database login. The platform that starts the container must record the person. |
+| Information disclosure | A client secret leaks through logs or the shell history. | No command takes a secret as an argument. Heimdall prints a new secret once, to standard output, and logs go to standard error. The audit event never has the secret. The runbook turns off the container log for these commands. |
+| Elevation of privilege | A command for one tenant changes another tenant. | The command sets the tenant scope from the host. The query filter and row-level security then apply, as in a request (D20). |
+| Elevation of privilege | A disabled user keeps an access token that a resource server checks offline. | Accepted: the token works there until it expires, 5 minutes by default. `/userinfo`, `/introspect`, and a refresh refuse the user at once. |
+| Elevation of privilege | An `/authorize` request that read the user before the disable inserts its code after it (milliseconds). | The code can give one access token, and its family can never refresh, because a refresh checks the user. The operator can run `disable-user` again to end it. |
 
 ## Health endpoints
 
@@ -609,6 +635,7 @@ Platform limits (D16). A tenant or client value must be inside these ranges. The
 | Login session, absolute lifetime | 12 hours | |
 | JWKS cache lifetime (`max-age`) | 10 minutes | Configuration: `Heimdall:SigningKeys:JwksCacheLifetime`. Discovery uses the same `max-age`. |
 | Server key cache lifetime | 1 minute | A key, tenant, or client change on one server reaches every other server within this time. The changing server applies it at once. |
+| Last good keys and tenants | 1 hour | Discovery and the JWKS only, and only when the database does not answer (D96). The age counts from the last good load. Configuration: `Heimdall:SigningKeys:LastGoodLimit`. |
 | Publish wait | 11 minutes | A new key waits the JWKS cache lifetime plus the server key cache lifetime before it signs. |
 | Key rotation interval | 90 days | The job creates the next key one publish wait before this time ends. Configuration: `Heimdall:SigningKeys:RotationInterval`. |
 | Clock skew | 5 minutes | Resource servers allow this difference when they check `exp`. |

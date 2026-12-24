@@ -1,3 +1,4 @@
+using Heimdall.Api.Administration;
 using Heimdall.Api.Endpoints;
 using Heimdall.Api.Hosting;
 using Heimdall.Api.Jobs;
@@ -17,9 +18,20 @@ using Heimdall.Infrastructure.Logout;
 using Heimdall.Infrastructure.Persistence;
 using Heimdall.Infrastructure.Purge;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
 
-var builder = WebApplication.CreateBuilder(args);
+// A command name that is not known must not start a server. "docker run heimdall creat-tenant" would do that.
+if (args.Length > 0 && AdminCommands.IsUnknownCommand(args[0]))
+{
+    await Console.Error.WriteLineAsync($"Unknown command '{args[0]}'.");
+    await Console.Error.WriteLineAsync(AdminCommands.Usage);
+    return 2;
+}
+
+// The options of an admin command are not configuration keys, so the configuration never sees them.
+var isAdminCommand = args.Length > 0 && AdminCommands.IsAdminCommand(args[0]);
+var builder = WebApplication.CreateBuilder(isAdminCommand ? [] : args);
 
 // Structured logs. Each line carries the correlation ID as a scope value (D7).
 if (builder.Environment.IsDevelopment())
@@ -33,6 +45,13 @@ else
         options.IncludeScopes = true;
         options.UseUtcTimestamp = true;
     });
+}
+
+if (isAdminCommand)
+{
+    // Standard output holds only the result of the command, so an operator can send it to a secret store.
+    builder.Services.Configure<ConsoleLoggerOptions>(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
+    builder.Logging.AddFilter(null, LogLevel.Error);
 }
 
 builder.WebHost.ConfigureKestrel(options =>
@@ -128,6 +147,10 @@ builder.Services.AddSingleton<IKeyMaterialStore>(provider =>
     return new DevelopmentKeyFile(Path.Combine(environment.ContentRootPath, path));
 });
 
+// D91: one key ring for all servers, so each server accepts the antiforgery tokens and sealed values of the others.
+// See the certificate check after Build.
+var keyRingIsEncrypted = builder.Services.AddHeimdallDataProtection(builder.Configuration);
+
 // Antiforgery for the login API. Angular's HttpClient reads the request token cookie and sends the header.
 builder.Services.AddAntiforgery(options =>
 {
@@ -207,6 +230,12 @@ builder.Services.AddHostedService<EmailJob>();
 
 var app = builder.Build();
 
+// Before the key store check: these commands use no signing key, so they also run where no key store is configured.
+if (isAdminCommand)
+{
+    return await AdminCommands.RunAsync(app.Services, args, Console.Out, Console.Error, CancellationToken.None);
+}
+
 if (registrationOptions.CodeKey is null)
 {
     LoggerMessage.Define(
@@ -228,6 +257,13 @@ if (args.Contains("seed-dev", StringComparer.Ordinal))
 if (args.Length > 0 && args[0] == "remove-key")
 {
     return await RemoveCompromisedKeyAsync(app, args);
+}
+
+// D91: only a server needs the key ring. The commands above run without the certificate.
+if (!keyRingIsEncrypted && !app.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException(
+        "Heimdall:DataProtection:CertificatePath is not set. Outside Development, the Data Protection keys must be encrypted.");
 }
 
 // First: every later step (HTTPS check, audit source IP) must see the client, not the proxy. Only configured proxies
@@ -271,8 +307,8 @@ app.MapPost(TokenEndpoint.Path, TokenEndpoint.HandleAsync);
 app.MapPost(RevokeEndpoint.Path, RevokeEndpoint.HandleAsync);
 app.MapPost(IntrospectionEndpoint.Path, IntrospectionEndpoint.HandleAsync);
 app.MapPost(PushedAuthorizationEndpoint.Path, PushedAuthorizationEndpoint.HandleAsync);
-app.MapGet(WellKnownEndpoints.DiscoveryPath, WellKnownEndpoints.DiscoveryAsync);
-app.MapGet(WellKnownEndpoints.JwksPath, WellKnownEndpoints.JwksAsync);
+app.MapGet(WellKnownEndpoints.DiscoveryPath, WellKnownEndpoints.DiscoveryAsync).WithMetadata(new LastGoodTenantAttribute());
+app.MapGet(WellKnownEndpoints.JwksPath, WellKnownEndpoints.JwksAsync).WithMetadata(new LastGoodTenantAttribute());
 SessionEndpoints.Map(app);
 AuthorizeEndpoint.Map(app);
 LogoutEndpoint.Map(app);
