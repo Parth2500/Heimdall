@@ -6,6 +6,8 @@
 {
   "name": "heimdall-demo",
   "compatibility_date": "2026-10-01",
+  // "wrangler preview", which builds each pull request, refuses to run without this block. The demo has no bindings.
+  "previews": {},
   "assets": {
     "directory": "./dist/demo/browser",
     // The sign-in redirect lands on /callback, and a reload can land on /tokens. Each path gets index.html.
