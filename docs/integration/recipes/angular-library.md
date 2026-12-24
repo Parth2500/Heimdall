@@ -42,10 +42,13 @@ When `handleRedirect` returns `'popup'`, the page is the popup window. Show noth
 | `acquireTokenSilent()` | Gives a valid access token. It renews with the refresh token. |
 | `acquireTokenSilent({ resource })` | Gives a token for one API (RFC 8707). Register that audience for the client. |
 | `getAccounts()`, `selectAccount()` | The signed-in account, and the account picker of Heimdall. |
-| `logout()` | Revokes the refresh token and signs out at Heimdall. |
+| `logout()` | Drops the tokens in memory, revokes the refresh token, and signs out at Heimdall. |
+| `clearSession()` | Drops the tokens in memory only. Heimdall gets no request, so the session there stays. |
 | `heimdallGuard` | Sends a user with no session to Heimdall. |
 
 `acquireTokenSilent` throws `InteractionRequiredError` when the user must sign in again.
+
+A renewal can be in progress when you call `logout()` or `clearSession()`, or when a new sign-in completes. The library drops the answer of that renewal. The caller that waits for it gets an `InteractionRequiredError`. Call `getAccounts()` to see if a new session exists.
 
 ## More than one API
 
